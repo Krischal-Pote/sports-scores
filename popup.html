@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Football &amp; Cricket Scores</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { width: 420px; min-height: 480px; margin: 0; padding: 10px; font: 13px system-ui, sans-serif; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  select, input, button { font: inherit; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 4px; border-bottom: 1px solid #8884; text-align: right; }
+  th:nth-child(2), td:nth-child(2) { text-align: left; }
+  .match { padding: 6px 0; border-bottom: 1px solid #8884; }
+  .match small { display: block; opacity: .7; }
+  .team { display: flex; justify-content: space-between; gap: 8px; }
+  h3 { font-size: 13px; margin: 12px 0 2px; }
+</style>
+</head>
+<body>
+  <nav>
+    <select id="sport" aria-label="Sport">
+      <option value="soccer">Football</option>
+      <option value="cricket">Cricket</option>
+    </select>
+    <select id="league" aria-label="League"></select>
+    <select id="view" aria-label="View">
+      <option value="scores">Scores</option>
+      <option value="table">Table</option>
+    </select>
+    <input id="month" type="month" aria-label="Month">
+    <button id="refresh">Refresh</button>
+  </nav>
+  <main id="out" aria-live="polite"></main>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+// Run: node test.js  (checks parsing against the live API)
+const assert = require('assert');
+const { parseTables, parseMatches } = require('./popup.js');
+
+const get = async path => (await fetch('https://site.api.espn.com/apis' + path)).json();
+
+(async () => {
+  const [table] = parseTables(await get('/v2/sports/soccer/eng.1/standings'), 'soccer');
+  assert.strictEqual(table.rows.length, 20);
+  assert.strictEqual(String(table.rows[0][0]), '1');
+  assert(!table.rows[0].includes('-'), 'missing football stat');
+
+  const matches = parseMatches((await get('/site/v2/sports/soccer/eng.1/scoreboard?limit=200&dates=202611')).events);
+  assert(matches.some(m => m.state === 'post' && m.teams.every(t => t.score !== '')), 'no final scores');
+
+  const panel = (await get('/site/v2/sports/cricket/scorepanel')).scores;
+  assert(parseMatches(panel[0].events).length > 0, 'no cricket matches');
+  let cricketTables = 0;
+  for (const series of panel) {
+    const tables = parseTables(await get(`/v2/sports/cricket/${series.leagues[0].id}/standings`), 'cricket');
+    if (!tables.length) continue; // bilateral tours have no points table
+    assert(['M', 'W', 'L', 'Pts'].every(c => tables[0].head.includes(c)), 'missing cricket column in ' + series.leagues[0].name);
+    cricketTables++;
+  }
+  console.log(`OK: ${matches.length} football matches, ${cricketTables} cricket tables`);
+})().catch(err => { console.error(err); process.exit(1); });
