@@ -62,12 +62,22 @@ function splitScore(score) {
   return [main, note === 'f/o' ? 'follow-on' : note];
 }
 
+function countryFirst(series) {
+  const isCountry = s => s.events.some(e => Number(e.competitions[0].class?.internationalClassId) > 0);
+  return [...series].sort((a, b) => isCountry(b) - isCountry(a));
+}
+
+// The picked day if it has matches, else the latest one up to today, else the next one.
+function chooseDay(days, picked, today) {
+  return days.includes(picked) ? picked : days.findLast(d => d <= today) || days[0];
+}
+
 function pinFavourites(matches, favourites) {
   const isFav = m => m.teams.some(t => favourites.includes(t.name));
   return [...matches].sort((a, b) => isFav(b) - isFav(a));
 }
 
-if (typeof module !== 'undefined') module.exports = { parseTables, parseMatches, splitScore, pinFavourites };
+if (typeof module !== 'undefined') module.exports = { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay };
 
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
@@ -123,7 +133,7 @@ if (typeof document !== 'undefined') {
   }
 
   const cricketPanel = () => cached('panel', async () =>
-    ((await getJSON('/site/v2/sports/cricket/scorepanel')).scores || [])
+    countryFirst((await getJSON('/site/v2/sports/cricket/scorepanel')).scores || [])
       .map(s => ({ id: s.leagues[0].id, name: s.leagues[0].name, matches: parseMatches(s.events) })));
 
   async function leagueOptions(forSport) {
@@ -137,22 +147,27 @@ if (typeof document !== 'undefined') {
     if (options.some(([value]) => value === selected)) select.value = selected;
   }
 
-  function renderDates() {
-    $('dates').replaceChildren(...Array.from({ length: 15 }, (_, i) => {
-      const date = addDays(i - 7);
-      const key = dayKey(date);
-      const button = el('button', i === 7 ? 'Today' : format(date, { weekday: 'short' }));
+  const keyDate = key => new Date(+key.slice(0, 4), key.slice(4, 6) - 1, +key.slice(6), 12);
+
+  function renderDates(days, chosen) {
+    const today = dayKey(addDays(0));
+    $('dates').replaceChildren(...days.map(key => {
+      const date = keyDate(key);
+      const button = el('button', key === today ? 'Today' : format(date, { weekday: 'short' }));
       button.append(el('b', format(date, { day: 'numeric' })));
-      button.setAttribute('aria-pressed', key === day);
+      button.setAttribute('aria-pressed', key === chosen);
       button.setAttribute('aria-label', format(date, { dateStyle: 'full' }));
-      button.onclick = () => { day = key; renderDates(); show(); };
+      button.onclick = () => { day = key; show(true); };
       return button;
     }));
+    if (!days.length) return;
+    // Past days fill the strip from the left; keep the selected day in view.
     const strip = $('dates');
-    const today = strip.children[7], chosen = strip.querySelector('[aria-pressed="true"]') || today;
+    const anchor = strip.children[Math.max(days.findLastIndex(d => d <= today), 0)];
+    const selected = strip.children[days.indexOf(chosen)];
     const edge = b => b.offsetLeft - strip.offsetLeft;
-    const left = edge(today) + today.offsetWidth - strip.clientWidth;
-    strip.scrollLeft = Math.max(Math.min(left, edge(chosen)), edge(chosen) + chosen.offsetWidth - strip.clientWidth);
+    const left = edge(anchor) + anchor.offsetWidth - strip.clientWidth;
+    strip.scrollLeft = Math.max(Math.min(left, edge(selected)), edge(selected) + selected.offsetWidth - strip.clientWidth);
   }
 
   function teamBadge(team) {
@@ -196,14 +211,17 @@ if (typeof document !== 'undefined') {
   const heading = (text, aside = '') => box('title', el('span', text), el('small', aside));
 
   function renderFootball(matches) {
-    const onDay = matches.filter(m => dayKey(m.date) === day);
-    if (!onDay.length) return [el('p', 'No matches on this day.')];
+    const first = dayKey(addDays(-14)), last = dayKey(addDays(14));
+    const days = [...new Set(matches.map(m => dayKey(m.date)))].filter(d => d >= first && d <= last).sort();
+    const chosen = chooseDay(days, day, dayKey(addDays(0)));
+    renderDates(days, chosen);
+    if (!chosen) return [el('p', 'No matches in the last or next two weeks.')];
+    const onDay = matches.filter(m => dayKey(m.date) === chosen);
     const live = onDay.filter(m => m.state === 'in').length;
     const summary = [`${onDay.length} match${onDay.length > 1 ? 'es' : ''}`];
     if (live) summary.push(`${live} live`);
     else if (onDay.every(m => m.status === 'FT')) summary.push('all full time');
-    const date = new Date(+day.slice(0, 4), day.slice(4, 6) - 1, +day.slice(6), 12);
-    return [heading(format(date, { weekday: 'long', day: 'numeric', month: 'short' }), summary.join(' · ')),
+    return [heading(format(keyDate(chosen), { weekday: 'long', day: 'numeric', month: 'short' }), summary.join(' · ')),
       ...pinFavourites(onDay, settings.favourites).map(footballCard)];
   }
 
@@ -237,14 +255,8 @@ if (typeof document !== 'undefined') {
       const panel = await cricketPanel();
       return { ...panel, data: panel.data.find(s => s.id === id)?.matches || [] };
     }
-    // ESPN buckets days in US time and rejects date ranges, so fetch whole months
-    // (two at a month boundary) and filter by local day.
-    const date = new Date(+day.slice(0, 4), day.slice(4, 6) - 1, +day.slice(6), 12);
-    const months = [...new Set([-1, 1].map(n => {
-      const d = new Date(date);
-      d.setDate(d.getDate() + n);
-      return dayKey(d).slice(0, 6);
-    }))];
+    // ESPN rejects date ranges, so fetch the whole months covering two weeks either side.
+    const months = [...new Set([-15, 0, 15].map(n => dayKey(addDays(n)).slice(0, 6)))];
     return cached(`scores/${id}/${months}`, async () => parseMatches((await Promise.all(months.map(month =>
       getJSON(`/site/v2/sports/soccer/${id}/scoreboard?limit=200&dates=${month}`)))).flatMap(d => d.events || [])));
   }
@@ -287,6 +299,7 @@ if (typeof document !== 'undefined') {
     } catch (error) {
       if (request !== latest) return;
       $('out').replaceChildren();
+      $('dates').replaceChildren();
       $('updated').textContent = 'Not updated';
       showOffline(error);
     }
@@ -341,7 +354,7 @@ if (typeof document !== 'undefined') {
     $('main').hidden = open;
     $('settings').hidden = !open;
     if (open) renderSettings();
-    else { renderDates(); show(); }
+    else show();
   };
 
   $('openSettings').onclick = () => openSettings(true);
@@ -354,7 +367,7 @@ if (typeof document !== 'undefined') {
   onPick('theme', value => save({ theme: value }));
   $('auto').onchange = e => save({ auto: e.target.checked });
   $('badge').onchange = e => save({ badge: e.target.checked });
-  $('tz').onchange = async e => { await save({ tz: e.target.value }); day = dayKey(addDays(0)); };
+  $('tz').onchange = async e => { await save({ tz: e.target.value }); day = undefined; };
   $('openLeague').onchange = e => save({ league: e.target.value });
   $('openSport').onchange = async e => {
     const options = await leagueOptions(e.target.value).catch(() => []);
@@ -374,9 +387,7 @@ if (typeof document !== 'undefined') {
     settings = { ...DEFAULTS, ...saved.settings };
     cache = saved.cache || {};
     apply();
-    day = dayKey(addDays(0));
     press('view', view);
-    renderDates();
     changeSport(settings.sport, settings.league);
   });
 }

@@ -1,6 +1,6 @@
 // Run: node test.js  (checks parsing against the live API)
 const assert = require('assert');
-const { parseTables, parseMatches, splitScore, pinFavourites } = require('./popup.js');
+const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay } = require('./popup.js');
 
 assert.deepStrictEqual(splitScore('289 & 54/2 (15 ov, target 54)'), ['289 & 54/2', '15 ov, target 54']);
 assert.deepStrictEqual(splitScore('127 & 215 (f/o)'), ['127 & 215', 'follow-on']);
@@ -10,6 +10,14 @@ const status = description => parseMatches([{ date: '2026-11-30', competitions: 
   status: { type: { state: 'in', description } } }])[0].pause;
 assert.strictEqual(status('Stumps'), 'Stumps');
 assert.strictEqual(status('Live'), '');
+const series = (name, id) => ({ name, events: [{ competitions: [{ class: { internationalClassId: id } }] }] });
+assert.deepStrictEqual(countryFirst([series('club', '0'), series('country', '1'), series('club2', '0')]).map(s => s.name),
+  ['country', 'club', 'club2']);
+const days = ['20261128', '20261129', '20261205'];
+assert.strictEqual(chooseDay(days, undefined, '20261130'), '20261129');
+assert.strictEqual(chooseDay(days, '20261205', '20261130'), '20261205');
+assert.strictEqual(chooseDay(days, undefined, '20261101'), '20261128');
+assert.strictEqual(chooseDay([], undefined, '20261130'), undefined);
 const game = name => ({ teams: [{ name }] });
 assert.deepStrictEqual(pinFavourites([game('a'), game('b'), game('c')], ['c']), [game('c'), game('a'), game('b')]);
 
