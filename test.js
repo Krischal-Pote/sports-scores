@@ -1,6 +1,13 @@
 // Run: node test.js  (checks parsing against the live API)
 const assert = require('assert');
-const { parseTables, parseMatches } = require('./popup.js');
+const { parseTables, parseMatches, splitScore, pinFavourites } = require('./popup.js');
+
+assert.deepStrictEqual(splitScore('289 & 54/2 (15 ov, target 54)'), ['289 & 54/2', '15 ov, target 54']);
+assert.deepStrictEqual(splitScore('127 & 215 (f/o)'), ['127 & 215', 'follow-on']);
+assert.deepStrictEqual(splitScore('2'), ['2', '']);
+assert.deepStrictEqual(splitScore(''), ['', '']);
+const game = name => ({ teams: [{ name }] });
+assert.deepStrictEqual(pinFavourites([game('a'), game('b'), game('c')], ['c']), [game('c'), game('a'), game('b')]);
 
 const get = async path => (await fetch('https://site.api.espn.com/apis' + path)).json();
 

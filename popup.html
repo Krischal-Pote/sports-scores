@@ -4,34 +4,159 @@
 <meta charset="utf-8">
 <title>Football &amp; Cricket Scores</title>
 <style>
-  :root { color-scheme: light dark; }
-  body { width: 420px; min-height: 480px; margin: 0; padding: 10px; font: 13px system-ui, sans-serif; }
-  nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-  select, input, button { font: inherit; }
-  table { width: 100%; border-collapse: collapse; }
-  th, td { padding: 4px; border-bottom: 1px solid #8884; text-align: right; }
+  :root { color-scheme: dark; --bg: #0e1013; --card: #171a1f; --raised: #232830; --line: #2a2f37;
+    --text: #f2f4f7; --dim: #8b93a1; --accent: #c6f24e; --on-accent: #14180a; --warn: #ffad42; }
+  :root[data-theme="light"] { color-scheme: light; --bg: #f5f6f8; --card: #fff; --raised: #e6e9ee;
+    --line: #d9dde3; --text: #14171c; --dim: #5d6573; --accent: #b9ec2f; --warn: #b86a00; }
+  @media (prefers-color-scheme: light) {
+    :root[data-theme="auto"] { color-scheme: light; --bg: #f5f6f8; --card: #fff; --raised: #e6e9ee;
+      --line: #d9dde3; --text: #14171c; --dim: #5d6573; --accent: #b9ec2f; --warn: #b86a00; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { width: 380px; height: 580px; margin: 0; padding: 12px; background: var(--bg); color: var(--text);
+    font: 13px system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden; }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 0; background: none; border-radius: 8px; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .screen { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+  header { display: flex; align-items: center; gap: 10px; }
+  header h1 { margin: 0; font-size: 16px; }
+  header small { color: var(--dim); display: block; font-size: 11px; }
+  header .grow { flex: 1; }
+  .logo { width: 28px; height: 28px; }
+  .icon { width: 32px; height: 32px; border: 1px solid var(--line); background: var(--card); font-size: 16px; }
+  .seg { display: flex; gap: 2px; padding: 3px; background: var(--card); border: 1px solid var(--line); border-radius: 11px; }
+  .seg button { flex: 1; padding: 6px 10px; color: var(--dim); font-weight: 600; }
+  .seg button[aria-pressed="true"] { background: var(--raised); color: var(--text); }
+  .row { display: flex; gap: 8px; }
+  .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 12px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 11px; }
+  .pick::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  select { background: var(--card); border: 0; min-width: 0; }
+  .pick select { flex: 1; padding: 9px 0; font-weight: 600; }
+  #dates { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: none; }
+  #dates button { flex: 0 0 calc((100% - 24px) / 5); padding: 6px 0; background: var(--card);
+    border: 1px solid var(--line); border-radius: 10px; font-size: 10px; color: var(--dim); text-transform: uppercase; }
+  #dates b { display: block; font-size: 15px; color: var(--text); }
+  #dates button[aria-pressed="true"], #dates button[aria-pressed="true"] b { background: var(--accent); color: var(--on-accent); }
+  #out, .scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  #out > *, .scroll > * { flex: none; }
+  .title { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; }
+  .title small { color: var(--dim); font-weight: 400; font-size: 11px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .match { display: flex; }
+  .when { width: 76px; display: flex; flex-direction: column; justify-content: center; align-items: center;
+    gap: 4px; border-right: 1px solid var(--line); color: var(--dim); font-size: 11px; text-align: center; }
+  .pill { background: var(--raised); color: var(--text); border-radius: 5px; padding: 2px 6px; font-size: 10px;
+    font-weight: 700; text-transform: uppercase; }
+  .pill.live { background: #e5484d; color: #fff; }
+  .teams { flex: 1; min-width: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .team { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+  .team .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .team .score { text-align: right; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .team .score small { display: block; font-size: 10px; font-weight: 400; color: var(--dim); }
+  .team.lost { color: var(--dim); font-weight: 500; }
+  .badge { width: 28px; height: 22px; border-radius: 11px; background: var(--raised); color: var(--text);
+    display: grid; place-items: center; font-size: 9px; font-weight: 700; flex: none; }
+  .meta { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px;
+    border-bottom: 1px solid var(--line); color: var(--dim); font-size: 11px; }
+  .result { padding: 8px 12px; background: color-mix(in srgb, var(--accent) 10%, transparent); font-weight: 600; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); font-size: 12px; }
+  th, td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+  th { color: var(--dim); font-size: 11px; }
   th:nth-child(2), td:nth-child(2) { text-align: left; }
-  .match { padding: 6px 0; border-bottom: 1px solid #8884; }
-  .match small { display: block; opacity: .7; }
-  .team { display: flex; justify-content: space-between; gap: 8px; }
-  h3 { font-size: 13px; margin: 12px 0 2px; }
+  tr.fav td { color: var(--accent); font-weight: 700; }
+  :root[data-theme="light"] tr.fav td { color: var(--text); }
+  .skeleton { background: var(--card); border-radius: 12px; height: 78px; animation: pulse 1.2s ease-in-out infinite alternate; }
+  @keyframes pulse { to { opacity: .45; } }
+  @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+  #offline { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 11px;
+    border: 1px solid var(--warn); color: var(--warn); }
+  #offline div { flex: 1; }
+  #offline small { display: block; }
+  #retry { background: var(--warn); color: #1c1200; font-weight: 700; padding: 6px 14px; }
+  h2 { margin: 6px 0 0; font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
+  .group { padding: 0 12px; }
+  .setting { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 42px; }
+  .setting + .setting, .setting + .seg { border-top: 1px solid var(--line); }
+  .setting small { display: block; color: var(--dim); font-size: 11px; }
+  .setting select { text-align: right; font-weight: 600; max-width: 230px; }
+  .group > .seg { margin-bottom: 10px; background: var(--bg); border: 1px solid var(--line); }
+  input[type="checkbox"] { appearance: none; width: 38px; height: 22px; border-radius: 11px; background: var(--raised);
+    position: relative; margin: 0; flex: none; cursor: pointer; }
+  input[type="checkbox"]::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
+    border-radius: 50%; background: var(--dim); transition: transform .15s ease-out; }
+  input[type="checkbox"]:checked { background: var(--accent); }
+  input[type="checkbox"]:checked::after { background: var(--on-accent); transform: translateX(16px); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip { border: 1px solid var(--accent); background: var(--card); border-radius: 14px; padding: 5px 10px; font-weight: 600; }
+  #addTeam input { width: 130px; background: var(--card); border: 1px dashed var(--line); border-radius: 14px; padding: 5px 10px; }
 </style>
 </head>
 <body>
-  <nav>
-    <select id="sport" aria-label="Sport">
-      <option value="soccer">Football</option>
-      <option value="cricket">Cricket</option>
-    </select>
-    <select id="league" aria-label="League"></select>
-    <select id="view" aria-label="View">
-      <option value="scores">Scores</option>
-      <option value="table">Table</option>
-    </select>
-    <input id="month" type="month" aria-label="Month">
-    <button id="refresh">Refresh</button>
-  </nav>
-  <main id="out" aria-live="polite"></main>
+  <div id="main" class="screen">
+    <header>
+      <img class="logo" src="icons/icon.svg" alt="">
+      <div class="grow"><h1>Scores</h1><small id="updated"></small></div>
+      <button id="refresh" class="icon" aria-label="Refresh" title="Refresh">⟳</button>
+      <button id="openSettings" class="icon" aria-label="Settings" title="Settings">⚙</button>
+    </header>
+    <div id="sport" class="seg" role="group" aria-label="Sport">
+      <button data-value="soccer">⚽ Football</button>
+      <button data-value="cricket">🏏 Cricket</button>
+    </div>
+    <div class="row">
+      <label class="pick"><select id="league" aria-label="League"></select></label>
+      <div id="view" class="seg" role="group" aria-label="View">
+        <button data-value="scores">Scores</button>
+        <button data-value="table">Table</button>
+      </div>
+    </div>
+    <div id="dates" role="group" aria-label="Match day"></div>
+    <main id="out" aria-live="polite"></main>
+    <div id="offline" role="alert" hidden>
+      <span aria-hidden="true">⚠</span>
+      <div><strong id="offlineTitle"></strong><small id="offlineText"></small></div>
+      <button id="retry">Retry</button>
+    </div>
+  </div>
+
+  <div id="settings" class="screen" hidden>
+    <header>
+      <button id="back" class="icon" aria-label="Back">‹</button>
+      <h1>Settings</h1>
+    </header>
+    <div class="scroll">
+      <h2>Favourite teams · pinned to the top</h2>
+      <div class="chips">
+        <span id="favs" class="chips"></span>
+        <form id="addTeam"><input list="teamNames" aria-label="Add team" placeholder="+ Add team"><datalist id="teamNames"></datalist></form>
+      </div>
+      <h2>Open on</h2>
+      <div class="card group">
+        <label class="setting">Sport<select id="openSport"><option value="soccer">Football</option><option value="cricket">Cricket</option></select></label>
+        <label class="setting">League<select id="openLeague"></select></label>
+      </div>
+      <h2>Updates</h2>
+      <div class="card group">
+        <label class="setting">Auto-refresh<input id="auto" type="checkbox"></label>
+        <div id="every" class="seg" role="group" aria-label="Refresh interval">
+          <button data-value="1">1 min</button><button data-value="5">5 min</button><button data-value="15">15 min</button>
+        </div>
+        <label class="setting"><span>Live badge on icon<small>Live matches in your “Open on” league</small></span><input id="badge" type="checkbox"></label>
+      </div>
+      <h2>Display</h2>
+      <div class="card group">
+        <div class="setting">Theme
+          <div id="theme" class="seg" role="group" aria-label="Theme">
+            <button data-value="light">Light</button><button data-value="dark">Dark</button><button data-value="auto">Auto</button>
+          </div>
+        </div>
+        <label class="setting">Kick-off times<select id="tz"><option value="">My time zone</option><option value="UTC">UTC</option></select></label>
+      </div>
+    </div>
+  </div>
   <script src="popup.js"></script>
 </body>
 </html>

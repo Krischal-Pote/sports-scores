@@ -46,7 +46,9 @@ function parseMatches(events) {
       status: event.status.summary || comp.status?.summary || event.status.type.shortDetail || '',
       teams: comp.competitors.map(c => ({
         name: c.team.displayName,
+        abbr: c.team.abbreviation || c.team.displayName.slice(0, 3).toUpperCase(),
         score: state === 'pre' ? '' : c.score ?? '',
+        winner: String(c.winner) === 'true', // cricket sends strings, football booleans
       })),
     };
   });
@@ -55,15 +57,51 @@ function parseMatches(events) {
     (upcoming(a) ? 1 : -1) * (new Date(a.date) - new Date(b.date)));
 }
 
-if (typeof module !== 'undefined') module.exports = { parseTables, parseMatches };
+function splitScore(score) {
+  const [, main, note = ''] = String(score).match(/^(.*?)(?:\s*\((.*)\))?$/);
+  return [main, note === 'f/o' ? 'follow-on' : note];
+}
+
+function pinFavourites(matches, favourites) {
+  const isFav = m => m.teams.some(t => favourites.includes(t.name));
+  return [...matches].sort((a, b) => isFav(b) - isFav(a));
+}
+
+if (typeof module !== 'undefined') module.exports = { parseTables, parseMatches, splitScore, pinFavourites };
 
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
-  let cricket = []; // current cricket series from the score panel
-  let latest = 0;   // ignores responses from an older selection
+  const DEFAULTS = { favourites: [], sport: 'soccer', league: 'eng.1', auto: true, every: 1, badge: false, theme: 'dark', tz: '' };
+  let settings = { ...DEFAULTS };
+  let cache = {};
+  let sport, view = 'scores', day, updatedAt, timer;
+  let latest = 0;
+  const teamNames = new Set();
+
+  const store = globalThis.chrome?.storage?.local || {
+    get: async keys => Object.fromEntries(keys.map(k => [k, JSON.parse(localStorage.getItem(k) ?? 'null') ?? undefined])),
+    set: async items => Object.entries(items).forEach(([k, v]) => localStorage.setItem(k, JSON.stringify(v))),
+  };
 
   const el = (tag, text = '', className = '') =>
     Object.assign(document.createElement(tag), { textContent: text, className });
+  const box = (className, ...children) => {
+    const node = el('div', '', className);
+    node.append(...children);
+    return node;
+  };
+  const press = (group, value) => $(group).querySelectorAll('button').forEach(b =>
+    b.setAttribute('aria-pressed', b.dataset.value === String(value)));
+  const onPick = (group, fn) => $(group).onclick = e => {
+    const button = e.target.closest('button');
+    if (button) fn(button.dataset.value);
+  };
+
+  const format = (date, options) =>
+    new Date(date).toLocaleString('en-GB', { ...options, timeZone: settings.tz || undefined });
+  const time = date => format(date, { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
+  const dayKey = date => new Date(date).toLocaleDateString('en-CA', { timeZone: settings.tz || undefined }).replaceAll('-', '');
+  const addDays = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
 
   async function getJSON(path) {
     const res = await fetch(API + path);
@@ -71,86 +109,266 @@ if (typeof document !== 'undefined') {
     return res.json();
   }
 
-  async function loadLeagues() {
-    let options;
-    if ($('sport').value === 'soccer') {
-      options = Object.entries(FOOTBALL);
-    } else {
-      const data = await getJSON('/site/v2/sports/cricket/scorepanel');
-      cricket = data.scores || [];
-      options = cricket.map(s => [s.leagues[0].id, s.leagues[0].name]);
+  async function cached(key, load) {
+    try {
+      const data = await load();
+      cache[key] = { data, at: Date.now() };
+      cache = Object.fromEntries(Object.entries(cache).sort((a, b) => b[1].at - a[1].at).slice(0, 20));
+      await store.set({ cache });
+      return cache[key];
+    } catch (error) {
+      if (cache[key]) return { ...cache[key], error };
+      throw error;
     }
-    $('league').replaceChildren(...options.map(([value, name]) => new Option(name, value)));
+  }
+
+  const cricketPanel = () => cached('panel', async () =>
+    ((await getJSON('/site/v2/sports/cricket/scorepanel')).scores || [])
+      .map(s => ({ id: s.leagues[0].id, name: s.leagues[0].name, matches: parseMatches(s.events) })));
+
+  async function leagueOptions(forSport) {
+    if (forSport === 'soccer') return Object.entries(FOOTBALL).map(([id, name]) => [id, name.replace(' - ', ' · ')]);
+    return (await cricketPanel()).data.map(s => [s.id, s.name]);
+  }
+
+  async function fillLeagues(select, forSport, selected) {
+    const options = await leagueOptions(forSport);
+    select.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
+    if (options.some(([value]) => value === selected)) select.value = selected;
+  }
+
+  function renderDates() {
+    $('dates').replaceChildren(...Array.from({ length: 15 }, (_, i) => {
+      const date = addDays(i - 7);
+      const key = dayKey(date);
+      const button = el('button', i === 7 ? 'Today' : format(date, { weekday: 'short' }));
+      button.append(el('b', format(date, { day: 'numeric' })));
+      button.setAttribute('aria-pressed', key === day);
+      button.setAttribute('aria-label', format(date, { dateStyle: 'full' }));
+      button.onclick = () => { day = key; renderDates(); show(); };
+      return button;
+    }));
+    // Start with today at the right edge; keep the selected day in view.
+    const strip = $('dates');
+    const today = strip.children[7], chosen = strip.querySelector('[aria-pressed="true"]') || today;
+    const edge = b => b.offsetLeft - strip.offsetLeft;
+    const left = edge(today) + today.offsetWidth - strip.clientWidth;
+    strip.scrollLeft = Math.max(Math.min(left, edge(chosen)), edge(chosen) + chosen.offsetWidth - strip.clientWidth);
+  }
+
+  function teamRow(team, match) {
+    const lost = match.state === 'post' && match.teams.some(t => t.winner) && !team.winner;
+    const row = box(lost ? 'team lost' : 'team', el('span', team.abbr.slice(0, 3), 'badge'),
+      el('span', (settings.favourites.includes(team.name) ? '★ ' : '') + team.name, 'name'));
+    const [main, note] = splitScore(team.score);
+    const score = el('span', main, 'score');
+    if (note) score.append(el('small', note));
+    row.append(score);
+    return row;
+  }
+
+  const stateLabel = m => m.state === 'in' ? 'Live' : m.state === 'pre' ? 'Soon' : 'Result';
+  const pill = (text, m) => el('span', text, m.state === 'in' ? 'pill live' : 'pill');
+
+  function footballCard(m) {
+    const when = box('when', ...(m.state === 'pre' ? [el('strong', time(m.date))] : [pill(m.status, m), el('span', time(m.date))]));
+    return box('card match', when, box('teams', ...m.teams.map(t => teamRow(t, m))));
+  }
+
+  function cricketCard(m) {
+    const card = box('card',
+      box('meta', el('span', `${format(m.date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${time(m.date)}`), pill(stateLabel(m), m)),
+      box('teams', ...m.teams.map(t => teamRow(t, m))));
+    if (m.state !== 'pre' && m.status) {
+      card.append(el('div', (m.state === 'post' ? '✓ ' : '') + m.status.replace(/\bwkts?\b/, 'wickets'), 'result'));
+    }
+    return card;
+  }
+
+  const heading = (text, aside = '') => box('title', el('span', text), el('small', aside));
+
+  function renderFootball(matches) {
+    const onDay = matches.filter(m => dayKey(m.date) === day);
+    if (!onDay.length) return [el('p', 'No matches on this day.')];
+    const live = onDay.filter(m => m.state === 'in').length;
+    const summary = [`${onDay.length} match${onDay.length > 1 ? 'es' : ''}`];
+    if (live) summary.push(`${live} live`);
+    else if (onDay.every(m => m.status === 'FT')) summary.push('all full time');
+    const date = new Date(+day.slice(0, 4), day.slice(4, 6) - 1, +day.slice(6), 12);
+    return [heading(format(date, { weekday: 'long', day: 'numeric', month: 'short' }), summary.join(' · ')),
+      ...pinFavourites(onDay, settings.favourites).map(footballCard)];
+  }
+
+  function renderCricket(matches) {
+    const sections = [['in', 'Live'], ['post', 'Recent results'], ['pre', 'Upcoming']].flatMap(([state, title]) => {
+      const group = pinFavourites(matches.filter(m => m.state === state), settings.favourites);
+      return group.length ? [heading(title), ...group.map(cricketCard)] : [];
+    });
+    return sections.length ? sections : [el('p', 'No matches in this series right now.')];
   }
 
   function renderTables(tables) {
+    if (!tables.length) return [el('p', 'No points table for this competition.')];
     return tables.flatMap(t => {
       const table = el('table');
       [t.head, ...t.rows].forEach((row, i) => {
         const tr = table.insertRow();
+        if (settings.favourites.includes(row[1])) tr.className = 'fav';
         tr.append(...row.map(cell => el(i ? 'td' : 'th', cell)));
       });
-      return [el('h3', t.name), table];
+      return [heading(t.name), box('card', table)];
     });
   }
 
-  function renderMatches(matches) {
-    return matches.map(m => {
-      const box = el('div', '', 'match');
-      box.append(el('small', `${new Date(m.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} · ${m.status}`));
-      for (const team of m.teams) {
-        const line = el('div', '', 'team');
-        line.append(el('span', team.name), el('strong', team.score));
-        box.append(line);
-      }
-      return box;
-    });
+  async function fetchView(id) {
+    if (view === 'table') {
+      return cached(`table/${sport}/${id}`, async () =>
+        parseTables(await getJSON(`/v2/sports/${sport}/${id}/standings`), sport));
+    }
+    if (sport === 'cricket') {
+      const panel = await cricketPanel();
+      return { ...panel, data: panel.data.find(s => s.id === id)?.matches || [] };
+    }
+    // ESPN buckets days in US time and rejects date ranges, so fetch whole months
+    // (two at a month boundary) and filter by local day.
+    const date = new Date(+day.slice(0, 4), day.slice(4, 6) - 1, +day.slice(6), 12);
+    const months = [...new Set([-1, 1].map(n => {
+      const d = new Date(date);
+      d.setDate(d.getDate() + n);
+      return dayKey(d).slice(0, 6);
+    }))];
+    return cached(`scores/${id}/${months}`, async () => parseMatches((await Promise.all(months.map(month =>
+      getJSON(`/site/v2/sports/soccer/${id}/scoreboard?limit=200&dates=${month}`)))).flatMap(d => d.events || [])));
   }
 
-  async function show() {
+  function showUpdated() {
+    if (!updatedAt) return;
+    const minutes = Math.floor((Date.now() - updatedAt) / 60000);
+    $('updated').textContent = `Updated ${minutes < 1 ? 'just now' : `${minutes} min ago`}`;
+  }
+
+  function showOffline(error, savedAt) {
+    $('offline').hidden = !error;
+    if (!error) return;
+    $('offlineTitle').textContent = navigator.onLine ? `Could not load data (${error.message})` : 'You’re offline';
+    $('offlineText').textContent = savedAt ? `Showing scores saved at ${time(savedAt)}` : 'No saved scores for this selection.';
+  }
+
+  async function show(quiet = false) {
     const request = ++latest;
-    const sport = $('sport').value;
     const id = $('league').value;
-    const view = $('view').value;
-    $('month').hidden = !(sport === 'soccer' && view === 'scores');
-    $('out').textContent = 'Loading…';
+    $('dates').hidden = !(sport === 'soccer' && view === 'scores');
+    if (!quiet) $('out').replaceChildren(...Array.from({ length: 4 }, () => el('div', '', 'skeleton')));
+    $('updated').textContent = 'Refreshing…';
     try {
-      let nodes;
-      if (!id) {
-        nodes = [];
-      } else if (view === 'table') {
-        nodes = renderTables(parseTables(await getJSON(`/v2/sports/${sport}/${id}/standings`), sport));
-      } else if (sport === 'soccer') {
-        const month = $('month').value.replace('-', '');
-        const data = await getJSON(`/site/v2/sports/soccer/${id}/scoreboard?limit=200&dates=${month}`);
-        nodes = renderMatches(parseMatches(data.events || []));
-      } else {
-        const data = await getJSON('/site/v2/sports/cricket/scorepanel');
-        const series = (data.scores || []).find(s => s.leagues[0].id === id);
-        nodes = renderMatches(parseMatches(series?.events || []));
+      if (!id) { // league list never loaded, so load it again
+        await fillLeagues($('league'), sport, settings.league);
+        if (request !== latest) return;
+        if ($('league').value) return show();
       }
+      const { data, at, error } = id ? await fetchView($('league').value) : { data: [], at: Date.now() };
       if (request !== latest) return;
-      $('out').replaceChildren(...(nodes.length ? nodes : [el('p', 'Nothing to show for this selection.')]));
-    } catch (err) {
-      if (request === latest) $('out').textContent = `Could not load data (${err.message}).`;
+      const render = view === 'table' ? renderTables : sport === 'soccer' ? renderFootball : renderCricket;
+      if (view === 'scores') data.forEach(m => m.teams.forEach(t => teamNames.add(t.name)));
+      const top = $('out').scrollTop;
+      $('out').replaceChildren(...render(data));
+      $('out').scrollTop = quiet ? top : 0;
+      updatedAt = at;
+      showUpdated();
+      showOffline(error, at);
+    } catch (error) {
+      if (request !== latest) return;
+      $('out').replaceChildren();
+      $('updated').textContent = 'Not updated';
+      showOffline(error);
     }
   }
 
-  async function changeSport() {
+  async function changeSport(value, league) {
+    sport = value;
+    press('sport', sport);
     ++latest;
     $('league').replaceChildren();
-    $('out').textContent = 'Loading…';
     try {
-      await loadLeagues();
-      await show();
-    } catch (err) {
-      $('out').textContent = `Could not load data (${err.message}).`;
-    }
+      await fillLeagues($('league'), sport, league);
+    } catch { /* show() retries and reports the error */ }
+    await show();
   }
 
-  const now = new Date();
-  $('month').value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  $('sport').onchange = changeSport;
-  $('league').onchange = $('view').onchange = $('month').onchange = $('refresh').onclick = show;
-  changeSport();
+  function apply() {
+    document.documentElement.dataset.theme = settings.theme;
+    clearInterval(timer);
+    if (settings.auto) timer = setInterval(() => show(true), settings.every * 60000);
+  }
+
+  async function save(change) {
+    Object.assign(settings, change);
+    await store.set({ settings });
+    apply();
+    renderSettings();
+  }
+
+  async function renderSettings() {
+    press('every', settings.every);
+    press('theme', settings.theme);
+    $('auto').checked = settings.auto;
+    $('badge').checked = settings.badge;
+    $('every').hidden = !settings.auto;
+    $('openSport').value = settings.sport;
+    $('tz').value = settings.tz;
+    $('favs').replaceChildren(...settings.favourites.map(name => {
+      const chip = el('button', `★ ${name} ×`, 'chip');
+      chip.type = 'button';
+      chip.setAttribute('aria-label', `Remove ${name}`);
+      chip.onclick = () => save({ favourites: settings.favourites.filter(f => f !== name) });
+      return chip;
+    }));
+    $('teamNames').replaceChildren(...[...teamNames].sort().map(name => new Option(name)));
+    try {
+      await fillLeagues($('openLeague'), settings.sport, settings.league);
+    } catch { $('openLeague').replaceChildren(); }
+  }
+
+  const openSettings = open => {
+    $('main').hidden = open;
+    $('settings').hidden = !open;
+    if (open) renderSettings();
+    else { renderDates(); show(); }
+  };
+
+  $('openSettings').onclick = () => openSettings(true);
+  $('back').onclick = () => openSettings(false);
+  $('refresh').onclick = $('retry').onclick = () => show();
+  $('league').onchange = () => show();
+  onPick('sport', value => changeSport(value));
+  onPick('view', value => { view = value; press('view', view); show(); });
+  onPick('every', value => save({ every: Number(value) }));
+  onPick('theme', value => save({ theme: value }));
+  $('auto').onchange = e => save({ auto: e.target.checked });
+  $('badge').onchange = e => save({ badge: e.target.checked });
+  $('tz').onchange = async e => { await save({ tz: e.target.value }); day = dayKey(addDays(0)); };
+  $('openLeague').onchange = e => save({ league: e.target.value });
+  $('openSport').onchange = async e => {
+    const options = await leagueOptions(e.target.value).catch(() => []);
+    save({ sport: e.target.value, league: options[0]?.[0] || '' });
+  };
+  $('addTeam').onsubmit = e => {
+    e.preventDefault();
+    const input = e.target.querySelector('input');
+    const typed = input.value.trim();
+    const name = [...teamNames].find(n => n.toLowerCase() === typed.toLowerCase()) || typed;
+    input.value = '';
+    if (name && !settings.favourites.includes(name)) save({ favourites: [...settings.favourites, name] });
+  };
+  setInterval(showUpdated, 30000);
+
+  store.get(['settings', 'cache']).then(saved => {
+    settings = { ...DEFAULTS, ...saved.settings };
+    cache = saved.cache || {};
+    apply();
+    day = dayKey(addDays(0));
+    press('view', view);
+    renderDates();
+    changeSport(settings.sport, settings.league);
+  });
 }
