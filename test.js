@@ -6,6 +6,10 @@ assert.deepStrictEqual(splitScore('289 & 54/2 (15 ov, target 54)'), ['289 & 54/2
 assert.deepStrictEqual(splitScore('127 & 215 (f/o)'), ['127 & 215', 'follow-on']);
 assert.deepStrictEqual(splitScore('2'), ['2', '']);
 assert.deepStrictEqual(splitScore(''), ['', '']);
+const status = description => parseMatches([{ date: '2026-11-30', competitions: [{ competitors: [] }],
+  status: { type: { state: 'in', description } } }])[0].pause;
+assert.strictEqual(status('Stumps'), 'Stumps');
+assert.strictEqual(status('Live'), '');
 const game = name => ({ teams: [{ name }] });
 assert.deepStrictEqual(pinFavourites([game('a'), game('b'), game('c')], ['c']), [game('c'), game('a'), game('b')]);
 

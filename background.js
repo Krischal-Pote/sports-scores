@@ -12,7 +12,7 @@ async function updateBadge() {
       const events = sport === 'cricket'
         ? data.scores?.find(s => s.leagues[0].id === league)?.events
         : data.events;
-      live = parseMatches(events || []).filter(m => m.state === 'in').length;
+      live = parseMatches(events || []).filter(m => m.state === 'in' && !m.pause).length;
     } catch {
       return;
     }

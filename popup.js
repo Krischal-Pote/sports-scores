@@ -1,8 +1,5 @@
-// ponytail: ESPN's public JSON is unofficial (no key, no guarantee). If it breaks,
-// switch to football-data.org (football) and cricketdata.org (cricket).
 const API = 'https://site.api.espn.com/apis';
 
-// Add more leagues here using ESPN's league codes.
 const FOOTBALL = {
   'eng.1': 'England - Premier League', 'esp.1': 'Spain - La Liga', 'ita.1': 'Italy - Serie A',
   'ger.1': 'Germany - Bundesliga', 'fra.1': 'France - Ligue 1', 'uefa.champions': 'Champions League',
@@ -19,7 +16,6 @@ const COLUMNS = {
 
 function parseTables(data, sport) {
   return (data.children || []).filter(g => g.standings?.entries?.length).map(group => {
-    // T20 tables have net run rate, first-class tables have draws: show what exists.
     const columns = Object.entries(COLUMNS[sport]).filter(([, key]) =>
       group.standings.entries.some(entry => entry.stats.some(s => s.name === key)));
     return {
@@ -35,20 +31,24 @@ function parseTables(data, sport) {
   });
 }
 
-// Results and live matches first (newest first), then fixtures (soonest first).
 function parseMatches(events) {
   const matches = events.map(event => {
     const comp = event.competitions[0];
-    const state = event.status.type.state; // pre | in | post
+    const state = event.status.type.state;
+    const pause = state === 'in' &&
+      /stumps|lunch|tea|dinner|innings break|rain|bad light/i.exec(event.status.type.description || '') ?
+      event.status.type.description : '';
     return {
       date: event.date,
       state,
+      pause,
       status: event.status.summary || comp.status?.summary || event.status.type.shortDetail || '',
       teams: comp.competitors.map(c => ({
         name: c.team.displayName,
         abbr: c.team.abbreviation || c.team.displayName.slice(0, 3).toUpperCase(),
+        logo: c.team.logo || '',
         score: state === 'pre' ? '' : c.score ?? '',
-        winner: String(c.winner) === 'true', // cricket sends strings, football booleans
+        winner: String(c.winner) === 'true',
       })),
     };
   });
@@ -148,7 +148,6 @@ if (typeof document !== 'undefined') {
       button.onclick = () => { day = key; renderDates(); show(); };
       return button;
     }));
-    // Start with today at the right edge; keep the selected day in view.
     const strip = $('dates');
     const today = strip.children[7], chosen = strip.querySelector('[aria-pressed="true"]') || today;
     const edge = b => b.offsetLeft - strip.offsetLeft;
@@ -156,9 +155,18 @@ if (typeof document !== 'undefined') {
     strip.scrollLeft = Math.max(Math.min(left, edge(chosen)), edge(chosen) + chosen.offsetWidth - strip.clientWidth);
   }
 
+  function teamBadge(team) {
+    const badge = el('span', team.abbr.slice(0, 3), 'badge');
+    if (team.logo) {
+      const img = Object.assign(new Image(), { alt: '', src: team.logo });
+      img.onload = () => { badge.classList.add('logo-img'); badge.replaceChildren(img); };
+    }
+    return badge;
+  }
+
   function teamRow(team, match) {
     const lost = match.state === 'post' && match.teams.some(t => t.winner) && !team.winner;
-    const row = box(lost ? 'team lost' : 'team', el('span', team.abbr.slice(0, 3), 'badge'),
+    const row = box(lost ? 'team lost' : 'team', teamBadge(team),
       el('span', (settings.favourites.includes(team.name) ? '★ ' : '') + team.name, 'name'));
     const [main, note] = splitScore(team.score);
     const score = el('span', main, 'score');
@@ -167,8 +175,8 @@ if (typeof document !== 'undefined') {
     return row;
   }
 
-  const stateLabel = m => m.state === 'in' ? 'Live' : m.state === 'pre' ? 'Soon' : 'Result';
-  const pill = (text, m) => el('span', text, m.state === 'in' ? 'pill live' : 'pill');
+  const stateLabel = m => m.pause || (m.state === 'in' ? 'Live' : m.state === 'pre' ? 'Soon' : 'Result');
+  const pill = (text, m) => el('span', text, m.state === 'in' && !m.pause ? 'pill live' : 'pill');
 
   function footballCard(m) {
     const when = box('when', ...(m.state === 'pre' ? [el('strong', time(m.date))] : [pill(m.status, m), el('span', time(m.date))]));
@@ -200,7 +208,7 @@ if (typeof document !== 'undefined') {
   }
 
   function renderCricket(matches) {
-    const sections = [['in', 'Live'], ['post', 'Recent results'], ['pre', 'Upcoming']].flatMap(([state, title]) => {
+    const sections = [['in', 'In progress'], ['post', 'Recent results'], ['pre', 'Upcoming']].flatMap(([state, title]) => {
       const group = pinFavourites(matches.filter(m => m.state === state), settings.favourites);
       return group.length ? [heading(title), ...group.map(cricketCard)] : [];
     });
@@ -261,7 +269,7 @@ if (typeof document !== 'undefined') {
     if (!quiet) $('out').replaceChildren(...Array.from({ length: 4 }, () => el('div', '', 'skeleton')));
     $('updated').textContent = 'Refreshing…';
     try {
-      if (!id) { // league list never loaded, so load it again
+      if (!id) {
         await fillLeagues($('league'), sport, settings.league);
         if (request !== latest) return;
         if ($('league').value) return show();
