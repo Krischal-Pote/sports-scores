@@ -9,6 +9,37 @@ const FOOTBALL = {
   'jpn.1': 'Japan - J League',
 };
 
+const WTC = '19430';
+const CRICKET_LEAGUES = { [WTC]: 'ICC World Test Championship', 8048: 'Indian Premier League', 23081: 'Nepal Premier League' };
+
+const teamName = team => team.displayName.replace(/ \(NPL\)$/, '');
+const teamAbbr = team => team.abbreviation || team.displayName.slice(0, 3).toUpperCase();
+
+async function newestSeason(standings, load) {
+  const years = [standings.season?.year, ...(standings.seasons || []).map(s => s.year)].filter(Boolean);
+  let result = [];
+  for (const year of [...new Set(years)].sort((a, b) => b - a).slice(0, 3)) {
+    result = await load(year).catch(error => {
+      if (error.message !== 'HTTP 404') throw error;
+      return [];
+    });
+    if (result.length) break;
+  }
+  return result;
+}
+
+function addPercentage(table) {
+  const column = label => table.head.indexOf(label);
+  return {
+    ...table,
+    head: [...table.head, 'PCT'],
+    rows: table.rows
+      .map(row => [...row, (row[column('Pts')] / (row[column('M')] * 12) * 100 || 0).toFixed(1)])
+      .sort((a, b) => b.at(-1) - a.at(-1))
+      .map((row, i) => [String(i + 1), ...row.slice(1)]),
+  };
+}
+
 const COLUMNS = {
   soccer: { P: 'gamesPlayed', W: 'wins', D: 'ties', L: 'losses', GD: 'pointDifferential', Pts: 'points' },
   cricket: { M: 'matchesPlayed', W: 'matchesWon', L: 'matchesLost', D: 'matchesDraw', NRR: 'netrr', Pts: 'matchPoints' },
@@ -21,10 +52,12 @@ function parseTables(data, sport) {
     return {
       name: group.name,
       head: ['#', 'Team', ...columns.map(([label]) => label)],
+      teams: Object.fromEntries(group.standings.entries.map(({ team }) =>
+        [teamName(team), { abbr: teamAbbr(team), logo: team.logos?.[0]?.href || '' }])),
       rows: group.standings.entries
         .map(entry => {
           const stat = Object.fromEntries(entry.stats.map(s => [s.name, s.displayValue]));
-          return [stat.rank ?? '', entry.team.displayName, ...columns.map(([, key]) => stat[key] ?? '-')];
+          return [stat.rank ?? '', teamName(entry.team), ...columns.map(([, key]) => stat[key] ?? '-')];
         })
         .sort((a, b) => a[0] - b[0]),
     };
@@ -44,8 +77,8 @@ function parseMatches(events) {
       pause,
       status: event.status.summary || comp.status?.summary || event.status.type.shortDetail || '',
       teams: comp.competitors.map(c => ({
-        name: c.team.displayName,
-        abbr: c.team.abbreviation || c.team.displayName.slice(0, 3).toUpperCase(),
+        name: teamName(c.team),
+        abbr: teamAbbr(c.team),
         logo: c.team.logo || '',
         score: state === 'pre' ? '' : c.score ?? '',
         winner: String(c.winner) === 'true',
@@ -62,12 +95,12 @@ function splitScore(score) {
   return [main, note === 'f/o' ? 'follow-on' : note];
 }
 
+const isCountry = s => s.events.some(e => Number(e.competitions[0].class?.internationalClassId) > 0);
+
 function countryFirst(series) {
-  const isCountry = s => s.events.some(e => Number(e.competitions[0].class?.internationalClassId) > 0);
   return [...series].sort((a, b) => isCountry(b) - isCountry(a));
 }
 
-// The picked day if it has matches, else the latest one up to today, else the next one.
 function chooseDay(days, picked, today) {
   return days.includes(picked) ? picked : days.findLast(d => d <= today) || days[0];
 }
@@ -77,7 +110,7 @@ function pinFavourites(matches, favourites) {
   return [...matches].sort((a, b) => isFav(b) - isFav(a));
 }
 
-if (typeof module !== 'undefined') module.exports = { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay };
+if (typeof module !== 'undefined') module.exports = { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage };
 
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
@@ -132,9 +165,17 @@ if (typeof document !== 'undefined') {
     }
   }
 
-  const cricketPanel = () => cached('panel', async () =>
-    countryFirst((await getJSON('/site/v2/sports/cricket/scorepanel')).scores || [])
-      .map(s => ({ id: s.leagues[0].id, name: s.leagues[0].name, matches: parseMatches(s.events) })));
+  const cricketPanel = () => cached('panel', async () => {
+    const series = countryFirst((await getJSON('/site/v2/sports/cricket/scorepanel')).scores || [])
+      .filter(s => !CRICKET_LEAGUES[s.leagues[0].id]);
+    const entry = s => ({ id: s.leagues[0].id, name: s.leagues[0].name, matches: parseMatches(s.events) });
+    const countries = series.filter(isCountry).map(entry);
+    const leagues = [WTC, '8048', '23081'].map(id => ({ id, name: CRICKET_LEAGUES[id], matches: [] }));
+    return [...countries, ...leagues, ...series.filter(s => !isCountry(s)).map(entry)];
+  });
+
+  const inNewestSeason = async (id, load) =>
+    newestSeason(await getJSON(`/v2/sports/cricket/${id}/standings`), load);
 
   async function leagueOptions(forSport) {
     if (forSport === 'soccer') return Object.entries(FOOTBALL).map(([id, name]) => [id, name.replace(' - ', ' · ')]);
@@ -175,6 +216,10 @@ if (typeof document !== 'undefined') {
     if (team.logo) {
       const img = Object.assign(new Image(), { alt: '', src: team.logo });
       img.onload = () => { badge.classList.add('logo-img'); badge.replaceChildren(img); };
+      img.onerror = () => {
+        img.onerror = null;
+        img.src = `icons/teams/${team.name.toLowerCase().replaceAll(' ', '-')}.png`;
+      };
     }
     return badge;
   }
@@ -241,15 +286,25 @@ if (typeof document !== 'undefined') {
         const tr = table.insertRow();
         if (settings.favourites.includes(row[1])) tr.className = 'fav';
         tr.append(...row.map(cell => el(i ? 'td' : 'th', cell)));
+        const team = i && t.teams?.[row[1]] && { ...t.teams[row[1]], name: row[1] };
+        if (team) tr.cells[1].replaceChildren(box('cell-team', teamBadge(team), el('span', row[1])));
       });
-      return [heading(t.name), box('card', table)];
+      return [heading(t.name || $('league').selectedOptions[0]?.text), box('card', table)];
     });
   }
 
   async function fetchView(id) {
     if (view === 'table') {
-      return cached(`table/${sport}/${id}`, async () =>
-        parseTables(await getJSON(`/v2/sports/${sport}/${id}/standings`), sport));
+      const table = async query => parseTables(await getJSON(`/v2/sports/${sport}/${id}/standings${query}`), sport);
+      return cached(`table/${sport}/${id}`, async () => {
+        if (!CRICKET_LEAGUES[id]) return table('');
+        const tables = await inNewestSeason(id, year => table(`?season=${year}&seasontype=1`));
+        return id === WTC ? tables.map(addPercentage) : tables;
+      });
+    }
+    if (sport === 'cricket' && CRICKET_LEAGUES[id]) {
+      return cached(`season/${id}`, () => inNewestSeason(id, async year => parseMatches(
+        (await getJSON(`/site/v2/sports/cricket/${id}/scoreboard?season=${year}`)).events || [])));
     }
     if (sport === 'cricket') {
       const panel = await cricketPanel();
@@ -382,6 +437,7 @@ if (typeof document !== 'undefined') {
     if (name && !settings.favourites.includes(name)) save({ favourites: [...settings.favourites, name] });
   };
   setInterval(showUpdated, 30000);
+  $('tz').options[0].text = `My time zone (${Intl.DateTimeFormat().resolvedOptions().timeZone})`;
 
   store.get(['settings', 'cache']).then(saved => {
     settings = { ...DEFAULTS, ...saved.settings };

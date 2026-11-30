@@ -1,6 +1,6 @@
 // Run: node test.js  (checks parsing against the live API)
 const assert = require('assert');
-const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay } = require('./popup.js');
+const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage } = require('./popup.js');
 
 assert.deepStrictEqual(splitScore('289 & 54/2 (15 ov, target 54)'), ['289 & 54/2', '15 ov, target 54']);
 assert.deepStrictEqual(splitScore('127 & 215 (f/o)'), ['127 & 215', 'follow-on']);
@@ -41,5 +41,32 @@ const get = async path => (await fetch('https://site.api.espn.com/apis' + path))
     assert(['M', 'W', 'L', 'Pts'].every(c => tables[0].head.includes(c)), 'missing cricket column in ' + series.leagues[0].name);
     cricketTables++;
   }
+  const years = { season: { year: 2027 }, seasons: [{ year: 2026 }, { year: 2025 }] };
+  assert.deepStrictEqual(await newestSeason(years, async y => (y <= 2026 ? [y] : [])), [2026]);
+  assert.deepStrictEqual(await newestSeason(years, async y => [y]), [2027]);
+
+  for (const [id, teams] of [['8048', 10], ['23081', 8]]) {
+    const standings = await get(`/v2/sports/cricket/${id}/standings`);
+    const [league] = await newestSeason(standings, async year =>
+      parseTables(await get(`/v2/sports/cricket/${id}/standings?season=${year}&seasontype=1`), 'cricket'));
+    assert.strictEqual(league.rows.length, teams);
+    assert(Object.values(league.teams).every(t => t.logo), 'missing logo in ' + id);
+    const games = await newestSeason(standings, async year =>
+      parseMatches((await get(`/site/v2/sports/cricket/${id}/scoreboard?season=${year}`)).events || []));
+    assert(games.length > 30, 'no season matches in ' + id);
+  }
+  const wtc = await newestSeason(await get('/v2/sports/cricket/19430/standings'), async year =>
+    parseTables(await get(`/v2/sports/cricket/19430/standings?season=${year}&seasontype=1`), 'cricket'));
+  const ranked = addPercentage(wtc[0]).rows;
+  assert.strictEqual(ranked.length, 9);
+  assert(ranked.every((row, i) => row[0] === String(i + 1) && row.at(-1) >= 0 && row.at(-1) <= 100), 'bad WTC rank or PCT');
+  const sample = { head: ['#', 'Team', 'M', 'Pts'], rows: [['1', 'a', '4', '24'], ['2', 'b', '2', '24']] };
+  assert.deepStrictEqual(addPercentage(sample).rows, [['1', 'b', '2', '24', '100.0'], ['2', 'a', '4', '24', '50.0']]);
+
+  const npl = parseTables(await get('/v2/sports/cricket/23081/standings?season=2026&seasontype=1'), 'cricket')[0];
+  for (const name of Object.keys(npl.teams)) {
+    assert(require('fs').existsSync(`${__dirname}/icons/teams/${name.toLowerCase().replaceAll(' ', '-')}.png`), 'no logo file for ' + name);
+  }
+
   console.log(`OK: ${matches.length} football matches, ${cricketTables} cricket tables`);
 })().catch(err => { console.error(err); process.exit(1); });
