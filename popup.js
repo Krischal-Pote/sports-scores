@@ -12,6 +12,8 @@ const FOOTBALL = {
 const WTC = '19430';
 const CRICKET_LEAGUES = { [WTC]: 'ICC World Test Championship', 8048: 'Indian Premier League', 23081: 'Nepal Premier League' };
 
+const OTHER_NATIONS = ['Afghanistan', 'Canada', 'Ireland', 'Namibia', 'Nepal', 'Netherlands', 'Oman', 'Scotland',
+  'United Arab Emirates', 'United States of America', 'Zimbabwe'];
 const teamName = team => team.displayName.replace(/ \(NPL\)$/, '');
 const teamAbbr = team => team.abbreviation || team.displayName.slice(0, 3).toUpperCase();
 
@@ -934,6 +936,40 @@ if (typeof document !== 'undefined') {
     renderSettings();
   }
 
+  async function allTeams() {
+    if (cache.teams && Date.now() - cache.teams.at < 7 * 86400000) return cache.teams.data;
+    const results = await Promise.allSettled([
+      ...Object.entries(CRICKET_LEAGUES).map(async ([id, league]) => {
+        const path = `/v2/sports/cricket/${id}/standings`;
+        const [table] = await newestSeason(await getJSON(path), async year =>
+          parseTables(await getJSON(`${path}?season=${year}&seasontype=1`), 'cricket'));
+        return Object.keys(table?.teams || {}).map(name => [name, `Cricket · ${id === WTC ? 'International' : league}`]);
+      }),
+      ...Object.entries(FOOTBALL).map(async ([id, league]) =>
+        (await getJSON(`/site/v2/sports/soccer/${id}/teams`)).sports[0].leagues[0].teams
+          .map(({ team }) => [teamName(team), `Football · ${league.split(' - ').at(-1)}`])),
+    ]);
+    const teams = [...results.flatMap(r => r.value || []), ...OTHER_NATIONS.map(name => [name, 'Cricket · International'])];
+    // A partial list is shown but not saved, so the next visit tries again.
+    if (results.every(r => r.status === 'fulfilled')) {
+      cache.teams = { data: teams, at: Date.now() };
+      await store.set({ cache });
+    }
+    return teams;
+  }
+
+  async function fillTeamNames() {
+    const options = new Map([...teamNames].map(name => [name, '']));
+    const draw = () => $('teamNames').replaceChildren(...[...options].filter(([name]) => !settings.favourites.includes(name))
+      .sort(([a], [b]) => a.localeCompare(b)).map(([name, league]) => new Option(league, name)));
+    draw();
+    for (const [name, league] of await allTeams()) {
+      teamNames.add(name);
+      if (!options.get(name)) options.set(name, league);
+    }
+    draw();
+  }
+
   async function renderSettings() {
     press('every', settings.every);
     press('theme', settings.theme);
@@ -949,7 +985,7 @@ if (typeof document !== 'undefined') {
       chip.onclick = () => save({ favourites: settings.favourites.filter(f => f !== name) });
       return chip;
     }));
-    $('teamNames').replaceChildren(...[...teamNames].sort().map(name => new Option(name)));
+    fillTeamNames().catch(() => {});
     try {
       await fillLeagues($('openLeague'), settings.sport, settings.league);
     } catch { $('openLeague').replaceChildren(); }

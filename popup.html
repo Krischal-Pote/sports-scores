@@ -146,7 +146,7 @@
   input[type="checkbox"]:checked::after { background: var(--on-accent); transform: translateX(16px); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .chip { border: 1px solid var(--accent); background: var(--card); border-radius: 14px; padding: 5px 10px; font-weight: 600; }
-  #addTeam input { width: 130px; background: var(--card); border: 1px dashed var(--line); border-radius: 14px; padding: 5px 10px; }
+  #addTeam input { width: 190px; background: var(--card); border: 1px dashed var(--line); border-radius: 14px; padding: 5px 10px; }
 </style>
 </head>
 <body>
@@ -200,7 +200,7 @@
       <h2>Favourite teams · pinned to the top</h2>
       <div class="chips">
         <span id="favs" class="chips"></span>
-        <form id="addTeam"><input list="teamNames" aria-label="Add team" placeholder="+ Add team"><datalist id="teamNames"></datalist></form>
+        <form id="addTeam"><input list="teamNames" aria-label="Add team" placeholder="Search team…" autocomplete="off"><datalist id="teamNames"></datalist></form>
       </div>
       <h2>Open on</h2>
       <div class="card group">
