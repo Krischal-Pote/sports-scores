@@ -981,14 +981,15 @@ if (typeof document !== 'undefined') {
     const options = await leagueOptions(e.target.value).catch(() => []);
     save({ sport: e.target.value, league: options[0]?.[0] || '' });
   };
-  $('addTeam').onsubmit = e => {
-    e.preventDefault();
-    const input = e.target.querySelector('input');
+  const addTeam = () => {
+    const input = $('addTeam').querySelector('input');
     const typed = input.value.trim();
     const name = [...teamNames].find(n => n.toLowerCase() === typed.toLowerCase()) || typed;
     input.value = '';
     if (name && !settings.favourites.includes(name)) save({ favourites: [...settings.favourites, name] });
   };
+  $('addTeam').onchange = addTeam;
+  $('addTeam').onsubmit = e => { e.preventDefault(); addTeam(); };
   setInterval(showUpdated, 30000);
   $('tz').options[0].text = `My time zone (${Intl.DateTimeFormat().resolvedOptions().timeZone})`;
 
