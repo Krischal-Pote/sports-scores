@@ -104,7 +104,7 @@ function parseMatches(events) {
     const comp = event.competitions[0];
     const state = event.status.type.state;
     const pause = state === 'in' &&
-      /stumps|lunch|tea|dinner|innings break|rain|bad light/i.exec(event.status.type.description || '') ?
+      /stumps|drinks|lunch|tea|dinner|innings break|rain|bad light/i.exec(event.status.type.description || '') ?
       event.status.type.description : '';
     const final = state === 'post' && (comp.description === 'Final' || event.season?.slug === 'final');
     return {
@@ -263,11 +263,20 @@ function parseLive(data, plays) {
   const bowled = last.over.complete ? last.over.number : last.over.overs;
   const note = [`${bowled}${ballLimit ? `/${ballLimit / 6}` : ''} ov`, ...runRate !== undefined ? [`CRR ${Number(runRate).toFixed(2)}`] : [],
     ...target ? [`target ${target}`] : []].join(', ');
-  const links = Object.fromEntries([last.batsman, last.otherBatsman, last.bowler, last.otherBowler]
+  const roster = (data.rosters || []).flatMap(r => r.roster || []);
+  const people = Object.fromEntries([last.batsman, last.otherBatsman, last.bowler, last.otherBowler]
     .filter(p => p?.athlete?.id)
-    .map(p => [`${p.athlete.displayName}${p.athlete.displayName === striker ? ' 🏏' : ''}`, profile(p.athlete)]));
+    .map(({ athlete }) => [`${athlete.displayName}${athlete.displayName === striker ? ' 🏏' : ''}`, {
+      name: athlete.displayName, link: profile(athlete),
+      photo: roster.find(r => r.athlete.id === athlete.id)?.athlete.headshot?.href || '',
+    }]));
+  const drinks = (data.notes || []).some(n => {
+    const [, team, at] = n.text?.match(/^Drinks: (.+?) - .* in ([\d.]+) overs/) || [];
+    return team === last.team.displayName && Number(at) === Number(bowled);
+  });
   return {
-    links,
+    pause: drinks ? 'Drinks' : '',
+    people,
     batters: [last.batsman, last.otherBatsman].filter(b => b?.athlete && b.athlete.displayName !== out)
       .map(b => [`${b.athlete.displayName}${b.athlete.displayName === striker ? ' 🏏' : ''}`, b.totalRuns, b.faced, b.fours || 0, b.sixes || 0, rate(b.totalRuns, b.faced, 100)]),
     bowlers: [last.bowler, last.otherBowler].filter(b => b?.athlete?.displayName)
@@ -544,9 +553,13 @@ if (typeof document !== 'undefined') {
 
   function teamBadge(team) {
     const badge = el('span', team.abbr.slice(0, 3), 'badge');
+    badge.team = team;
     if (team.logo) {
       const img = Object.assign(new Image(), { alt: '', src: team.logo });
-      img.onload = () => { badge.classList.add('logo-img'); badge.replaceChildren(img); };
+      const show = () => { badge.classList.add('logo-img'); badge.replaceChildren(img); };
+      img.onload = show;
+      // Already cached: show at once, so live refreshes do not flash the initials.
+      if (img.complete && img.naturalWidth) show();
       img.onerror = () => {
         img.onerror = null;
         img.src = `icons/teams/${team.name.toLowerCase().replaceAll(' ', '-')}.png`;
@@ -632,6 +645,9 @@ if (typeof document !== 'undefined') {
 
   function showSummary(card) {
     const copy = box(card.className.replace(' open', ''), ...card.cloneNode(true).childNodes);
+    // A clone drops the image load handlers, so a logo still loading would stay as initials.
+    const badges = card.querySelectorAll('.badge');
+    copy.querySelectorAll('.badge').forEach((badge, i) => badge.replaceWith(teamBadge(badges[i].team)));
     $('matchSummary').replaceChildren(copy);
   }
 
@@ -814,8 +830,10 @@ if (typeof document !== 'undefined') {
       ...tab ? [statsView(stats, match)] : details];
   }
 
-  function liveView({ batters, bowlers, over, facts = [], links = {} }) {
+  function liveView({ batters, bowlers, over, facts = [], people = {} }) {
     if (!batters.length && !bowlers.length && !over.length) return [];
+    const cell = (label, ball = '') => box('player', ...people[label] ? [photo(people[label])] : [],
+      box('', ball, playerName(label, people[label]?.link)));
     const table = (head, rows) => {
       if (!rows.length) return [];
       const card = dataTable({ head, rows });
@@ -826,8 +844,8 @@ if (typeof document !== 'undefined') {
       ...over.map(ball => el('b', ball, /^[A-Z]/.test(ball) ? 'wicket' : /^[46]$/.test(ball) ? 'boundary' : '')));
     const extra = facts.map(([label, value]) => box('over', el('span', label), el('span', value)));
     return [
-      ...table(['Batters', 'R', 'B', '4s', '6s', 'SR'], batters.map(([name, ...rest]) => [playerName(name, links[name]), ...rest])),
-      ...table(['Bowlers', 'O', 'M', 'R', 'W', 'Econ'], bowlers.map(([name, ...rest], i) => [box('', ...i ? [] : ['⚾ '], playerName(name, links[name])), ...rest])),
+      ...table(['Batters', 'R', 'B', '4s', '6s', 'SR'], batters.map(([name, ...rest]) => [cell(name), ...rest])),
+      ...table(['Bowlers', 'O', 'M', 'R', 'W', 'Econ'], bowlers.map(([name, ...rest], i) => [cell(name, i ? '' : '⚾ '), ...rest])),
       box('card stats', ...over.length ? [balls] : [], ...extra),
     ];
   }
@@ -860,9 +878,9 @@ if (typeof document !== 'undefined') {
     return [...nodes, inningsPick, ...scorecard(parsed.innings[picked])];
   }
 
-  function updateSummary({ m, sport: forSport, league, live: { team, score, need } }) {
+  function updateSummary({ m, sport: forSport, league, live: { team, score, need, pause } }) {
     const teams = m.teams.map(t => t.name === teamName({ displayName: team }) ? { ...t, score } : t);
-    showSummary(datedCard({ ...m, sport: forSport, league, teams, status: need || m.status }));
+    showSummary(datedCard({ ...m, sport: forSport, league, teams, status: need || m.status, pause: pause || m.pause }));
   }
 
   let liveTimer;

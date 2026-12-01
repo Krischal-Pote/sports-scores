@@ -29,7 +29,7 @@ const ball = (number, type, scoreValue, out) => ({ period: 1, playType: { descri
   bowler: who('B', { wickets: 2, conceded: 20, overs: 8.1, balls: 49 }), otherBowler: who('C', { wickets: 0, conceded: 9, overs: 3, balls: 18 }), innings: { runs: 40, wickets: 1, target: 50, remainingRuns: 10, ballLimit: 300 } });
 assert.deepStrictEqual(parseLive({ rosters: [{ roster: [{ activeName: 'striker', ...who('S') }] }] },
   [ball(1, 'six', 6), ball(2, 'wide', 1), ball(2, 'four', 4), ball(2, 'no run', 0), { ...ball(2, 'out', 0, true), dismissal: { dismissal: true, type: 'leg before wicket', batsman: who('X') } }]),
-  { links: {}, batters: [['S 🏏', 3, 21, 0, 0, '14.29']], bowlers: [['B', 8.1, 0, 20, 2, '2.45'], ['C', 3, 0, 9, 0, '3.00']], over: ['wd', '4', '0', 'LBW'], facts: [],
+  { pause: '', people: {}, batters: [['S 🏏', 3, 21, 0, 0, '14.29']], bowlers: [['B', 8.1, 0, 20, 2, '2.45'], ['C', 3, 0, 9, 0, '3.00']], over: ['wd', '4', '0', 'LBW'], facts: [],
     team: 'Team', score: '40/1 (1.3/50 ov, target 50)', need: 'T require 10 runs' });
 const side = (abbreviation, line) => ({ team: { abbreviation }, linescores: [{ period: 1, reviews: { remaining: 1, reviewsPermitted: 2 }, ...line }] });
 const chase = ball(1, 'four', 4);
@@ -44,6 +44,9 @@ const gone = (name, wickets, runs) => ({ ...who(name), linescores: [{ period: 1,
   linescores: [{ statistics: { batting: { outDetails: { shortText: 'b B', details: { innings: { wickets, runs }, over: { overs: 6.5 } } } } } }] }] });
 assert.deepStrictEqual(parseLive({ rosters: [{ roster: [gone('Late', 3, 34), gone('Early', 1, 2)] }] }, [ball(1, 'four', 4)]).facts,
   [['Last bat', 'Late 18 (17b) · b B'], ['FOW', '34/3 (6.5 ov)']]);
+const noted = text => parseLive({ notes: [{ text }] }, [chase]).pause;
+assert.strictEqual(noted('Drinks: Team - 40/1 in 1.3 overs (X 3)'), 'Drinks');
+assert.strictEqual(noted('Drinks: Team - 40/1 in 1.0 overs (X 3)'), '');
 assert.deepStrictEqual(parseLive({}, []), { batters: [], bowlers: [], over: [] });
 const days = ['20261128', '20261129', '20261205'];
 assert.strictEqual(chooseDay(days, undefined, '20261130'), '20261129');
