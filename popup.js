@@ -166,8 +166,14 @@ function parsePitch(data) {
 function parseDetail(data) {
   const abbr = Object.fromEntries((data.rosters || []).map(r => [r.team.displayName, r.team.abbreviation]));
   const events = (data.keyEvents || []).filter(e => e.scoringPlay || /card/.test(e.type.type))
-    .map(e => [e.clock?.displayValue || '', e.participants?.[0]?.athlete.displayName || e.shortText || '',
-      e.type.text, abbr[e.team?.displayName] || e.team?.displayName || '']);
+    .map(e => {
+      const [player, helper] = (e.participants || []).map(p => p.athlete.displayName);
+      // The second participant of a goal from open play is the assist.
+      const assist = e.scoringPlay && !/own|penalty/i.test(e.type.text) && helper;
+      const icon = e.scoringPlay ? '⚽' : /red/.test(e.type.type) ? '🟥' : '🟨';
+      return [e.clock?.displayValue || '', `${player || e.shortText || ''}${assist ? `\n👟 ${assist}` : ''}`,
+        `${icon} ${e.type.text}`, abbr[e.team?.displayName] || e.team?.displayName || ''];
+    });
   const lineups = parsePitch(data) ? [] : (data.rosters || []).map(r => ({
     name: `${r.team.displayName} lineup ${r.formation || ''}`,
     head: ['#', 'Player'],
@@ -228,17 +234,37 @@ function parseCricket(data) {
   return { innings, awards };
 }
 
-function parseTeamStats(data) {
+function parseTeamStats(data, advanced = []) {
   const teams = [...(data.boxscore?.teams || [])].sort((a, b) => (b.homeAway === 'home') - (a.homeAway === 'home'));
   if (teams.length !== 2) return [];
-  const stats = teams.map(t => Object.fromEntries((t.statistics || []).map(s => [s.name, Number(s.displayValue)])));
-  stats.forEach(s => { if (s.totalPasses) s.passAccuracy = Math.round(s.accuratePasses / s.totalPasses * 100); });
-  return [['possessionPct', 'Possession %'], ['totalShots', 'Shots'], ['shotsOnTarget', 'Shots on target'],
-    ['wonCorners', 'Corners'], ['totalPasses', 'Passes'], ['passAccuracy', 'Pass accuracy %'], ['foulsCommitted', 'Fouls'],
-    ['offsides', 'Offsides'], ['saves', 'Saves'], ['yellowCards', 'Yellow cards'], ['redCards', 'Red cards']]
-    .filter(([key]) => stats.every(s => Number.isFinite(s[key])))
-    .map(([key, label]) => ({ label, home: stats[0][key], away: stats[1][key] }));
+  const competitors = data.header?.competitions?.[0]?.competitors || [];
+  const stats = teams.map((t, i) => {
+    const s = Object.fromEntries([
+      ...(t.statistics || []).map(s => [s.name, Number(s.displayValue)]),
+      ...(advanced[i]?.splits?.categories || []).flatMap(c => c.stats.map(s => [s.name, Number(s.value)])),
+    ]);
+    const score = competitors.find(c => c.team?.id === t.team?.id)?.score;
+    if (score !== undefined) s.goals = Number(score);
+    if (s.totalPasses) s.passAccuracy = Math.round(s.accuratePasses / s.totalPasses * 100);
+    if (s.totalShots) s.conversion = Math.round(s.goals / s.totalShots * 100);
+    return s;
+  });
+  const tracked = stats.some(s => s.expectedGoals > 0);
+  return [['goals', 'Goals'], ['expectedGoals', 'Expected goals (xG)', true], ['expectedGoalsOnTarget', 'xG on target', true],
+    ['expectedAssists', 'Expected assists (xA)', true], ['bigChanceCreated', 'Big chances', true],
+    ['bigChanceMissed', 'Big chances missed', true], ['goalsPrevented', 'Goals prevented', true],
+    ['possessionPct', 'Possession %'], ['totalShots', 'Shots'], ['shotsOnTarget', 'Shots on target'],
+    ['conversion', 'Shot conversion %'], ['wonCorners', 'Corners'], ['totalPasses', 'Passes'],
+    ['passAccuracy', 'Pass accuracy %'], ['effectiveTackles', 'Tackles won'], ['interceptions', 'Interceptions'],
+    ['foulsCommitted', 'Fouls'], ['offsides', 'Offsides'], ['saves', 'Saves'], ['yellowCards', 'Yellow cards'],
+    ['redCards', 'Red cards']]
+    .filter(([key, , needsTracking]) => (!needsTracking || tracked) && stats.every(s => Number.isFinite(s[key])))
+    .map(([key, label]) => ({ label, home: Math.round(stats[0][key] * 100) / 100, away: Math.round(stats[1][key] * 100) / 100 }));
 }
+
+const advancedURLs = (data, league, event) => [...(data.boxscore?.teams || [])]
+  .sort((a, b) => (b.homeAway === 'home') - (a.homeAway === 'home'))
+  .map(t => `https://sports.core.api.espn.com/v2/sports/soccer/leagues/${league}/events/${event}/competitions/${event}/competitors/${t.team.id}/statistics`);
 
 function matchFigures({ innings }) {
   return innings.flatMap(i => [
@@ -306,7 +332,7 @@ function favouriteMatches(matches, favourites, now = Date.now()) {
     (m.state === 'in' || (days(m) >= -7 && days(m) <= 14)));
 }
 
-if (typeof module !== 'undefined') module.exports = { wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches, parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions };
+if (typeof module !== 'undefined') module.exports = { advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches, parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions };
 
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
@@ -548,7 +574,7 @@ if (typeof document !== 'undefined') {
     const marks = p => [
       p.yellow && ['yellow', '', 'Yellow card'], p.red && ['red', '', 'Red card'],
       p.goals && ['', `⚽${p.goals > 1 ? p.goals : ''}`, `Goals: ${p.goals}`],
-      p.ownGoals && ['', 'OG', 'Own goal'], p.assists && ['', 'A', `Assists: ${p.assists}`],
+      p.ownGoals && ['', 'OG', 'Own goal'], p.assists && ['', `👟${p.assists > 1 ? p.assists : ''}`, `Assists: ${p.assists}`],
       p.off && ['off', '↓', 'Substituted off'],
     ].filter(Boolean).map(([kind, text, label]) => {
       const mark = el('i', text, kind);
@@ -622,8 +648,9 @@ if (typeof document !== 'undefined') {
   function statsView(rows) {
     return box('card stats', ...rows.map(({ label, home, away }) => {
       const bar = el('div', '', 'bar');
-      const share = home + away ? home / (home + away) * 100 : 50;
-      bar.style.background = home + away ? `linear-gradient(90deg, var(--accent) ${share}%, var(--dim) ${share}%)` : 'var(--raised)';
+      const total = Math.max(home, 0) + Math.max(away, 0); // goals prevented can be negative
+      const share = total ? Math.max(home, 0) / total * 100 : 50;
+      bar.style.background = total ? `linear-gradient(90deg, var(--accent) ${share}%, var(--dim) ${share}%)` : 'var(--raised)';
       return box('stat', box('values', el('b', home), el('span', label), el('b', away)), bar);
     }));
   }
@@ -639,7 +666,7 @@ if (typeof document !== 'undefined') {
     const { data, m } = match;
     const teams = parsePitch(data);
     const details = [...teams ? [pitchView(teams), photoCredit()] : [], ...dataTables(parseDetail(data))];
-    const stats = m.state === 'pre' ? [] : parseTeamStats(data);
+    const stats = m.state === 'pre' ? [] : parseTeamStats(data, data.advanced);
     if (!stats.length) return details.length ? details : [el('p', 'No match details yet.')];
     const tab = match.tab || 0;
     return [choices('Match view', ['Lineups', 'Stats'], tab, i => redraw(match, { tab: i })),
@@ -665,7 +692,15 @@ if (typeof document !== 'undefined') {
     const extra = m.state === 'pre' ? [calendarLink(m, forSport)] : [];
     try {
       const data = summaries.get(key) || await getJSON(`/site/v2/sports/${forSport}/${league}/summary?event=${m.id}`);
-      if (m.state === 'post') summaries.set(key, data);
+      if (forSport === 'soccer' && m.state !== 'pre' && !data.advanced) {
+        data.advanced = await Promise.all(advancedURLs(data, league, m.id).map(async url => {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json();
+        })).catch(() => undefined);
+        if (current !== match) return;
+      }
+      if (m.state === 'post' && (forSport !== 'soccer' || data.advanced)) summaries.set(key, data);
       if (current !== match) return;
       let nodes;
       if (forSport === 'cricket') {

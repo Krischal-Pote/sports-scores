@@ -1,6 +1,6 @@
 // Run: node test.js  (checks parsing against the live API)
 const assert = require('assert');
-const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches } = require('./popup.js');
+const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches } = require('./popup.js');
 
 assert.deepStrictEqual(splitScore('289 & 54/2 (15 ov, target 54)'), ['289 & 54/2', '15 ov, target 54']);
 assert.deepStrictEqual(splitScore('127 & 215 (f/o)'), ['127 & 215', 'follow-on']);
@@ -102,12 +102,20 @@ const get = async path => (await fetch('https://site.api.espn.com/apis' + path))
   assert.deepStrictEqual(pitch[0].lines.map(l => l.length), [1, 4, 2, 3, 1]);
   assert.deepStrictEqual(pitch[0].lines[1].map(p => p.position), ['LB', 'CD-L', 'CD-R', 'RB']);
   assert(parseDetail(await get(`/site/v2/sports/soccer/eng.1/summary?event=${last.id}`)).length, 'no football events');
-  const team = parseTeamStats(await get('/site/v2/sports/soccer/eng.1/summary?event=401878753'));
-  assert.deepStrictEqual(team[0], { label: 'Possession %', home: 55.8, away: 44.2 });
+  const summary = await get('/site/v2/sports/soccer/eng.1/summary?event=401878753');
+  const advanced = await Promise.all(advancedURLs(summary, 'eng.1', '401878753').map(async url => (await fetch(url)).json()));
+  const team = Object.fromEntries(parseTeamStats(summary, advanced).map(r => [r.label, [r.home, r.away]]));
+  assert.deepStrictEqual(team.Goals, [2, 2]);
+  assert.strictEqual(team['Expected goals (xG)'][0], 1.93);
+  assert.deepStrictEqual(team['Possession %'], [55.8, 44.2]);
+  assert(!parseTeamStats(summary).some(r => /xG/.test(r.label)), 'xG shown without data');
   assert.deepStrictEqual(cricketLeaders([['a', 'X', 10, 0], ['b', 'Y', 30, 0], ['a', 'X', 25, 0], ['b', 'Y', 0, 2]])
     .map(t => t.rows), [[[1, 'a', 'X', 35], [2, 'b', 'Y', 30]], [[1, 'b', 'Y', 2]]]);
   const figures = matchFigures(parseCricket(await get('/site/v2/sports/cricket/8048/summary?event=1535465')));
   assert(figures.length > 20 && figures.every(f => f[0] && f[1]), 'bad match figures');
+  const [events] = parseDetail(summary);
+  assert(events.rows.some(r => r[1] === 'Erling Haaland\n👟 Josko Gvardiol' && r[2] === '⚽ Goal'), 'no assist on goal');
+  assert(events.rows.some(r => r[2] === '🟨 Yellow Card' && !r[1].includes('👟')), 'bad card row');
   const t20 = parseCricket(await get('/site/v2/sports/cricket/8048/summary?event=1535465'));
   assert.strictEqual(t20.innings.length, 2);
   assert(t20.innings.every(i => i.batting.length > 1 && i.bowling.length > 1 && i.fall.length), 'thin scorecard');
