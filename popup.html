@@ -65,6 +65,10 @@
   .spot { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; text-align: center; }
   .kit { position: relative; }
   .shirt { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; border: 1px solid #ffffffaa; font-size: 12px; }
+  .shirt.has-photo { width: 36px; height: 36px; overflow: hidden; background: #fff !important; }
+  .shirt img { width: 100%; height: 100%; object-fit: cover; object-position: top; border-radius: 50%; }
+  .face img { object-position: top; }
+  .credit { color: var(--dim); font-size: 10px; text-align: right; }
   .marks { position: absolute; left: 24px; top: -4px; display: flex; gap: 1px; }
   .marks i { min-width: 12px; height: 13px; border-radius: 3px; background: #10131699; font: 700 9px/13px system-ui; text-align: center; }
   .marks .yellow { min-width: 8px; background: #ffd028; }

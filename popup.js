@@ -147,7 +147,7 @@ function parsePitch(data) {
     const players = (r.roster || []).filter(p => p.starter).map(p => {
       const stat = Object.fromEntries((p.stats || []).map(s => [s.name, s.value]));
       return {
-        number: p.jersey || '', name: p.athlete.shortName || p.athlete.displayName, position: p.position?.abbreviation || '',
+        number: p.jersey || '', name: p.athlete.shortName || p.athlete.displayName, fullName: p.athlete.displayName, position: p.position?.abbreviation || '',
         goals: stat.totalGoals || 0, ownGoals: stat.ownGoals || 0, assists: stat.goalAssists || 0,
         yellow: stat.yellowCards > 0, red: stat.redCards > 0, off: Boolean(p.subbedOut),
       };
@@ -261,6 +261,25 @@ function cricketLeaders(figures) {
   })).filter(t => t.rows.length);
 }
 
+function wikiURL(names) {
+  return `https://en.wikipedia.org/w/api.php?${new URLSearchParams({
+    action: 'query', format: 'json', origin: '*', redirects: 1, prop: 'pageimages|description',
+    piprop: 'thumbnail', pithumbsize: 96, pilimit: 50, titles: names.join('|'),
+  })}`;
+}
+
+function wikiPhotos({ query = {} }, names, sport) {
+  const renamed = list => Object.fromEntries((list || []).map(r => [r.from, r.to]));
+  const normalized = renamed(query.normalized), redirects = renamed(query.redirects);
+  const pages = Object.fromEntries(Object.values(query.pages || {}).map(p => [p.title, p]));
+  const role = sport === 'cricket' ? /cricket/i : /football|soccer/i;
+  return Object.fromEntries(names.map(name => {
+    const title = normalized[name] || name;
+    const page = pages[redirects[title] || title];
+    return [name, role.test(page?.description) ? page.thumbnail?.source || '' : ''];
+  }));
+}
+
 function parseLeaders(data) {
   return (data.stats || []).filter(s => s.leaders?.length).map(s => ({
     name: s.displayName,
@@ -285,7 +304,7 @@ function favouriteMatches(matches, favourites, now = Date.now()) {
     (m.state === 'in' || (days(m) >= -7 && days(m) <= 14)));
 }
 
-if (typeof module !== 'undefined') module.exports = { parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches, parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions };
+if (typeof module !== 'undefined') module.exports = { wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches, parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions };
 
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
@@ -293,6 +312,7 @@ if (typeof document !== 'undefined') {
   let settings = { ...DEFAULTS };
   let cache = {};
   let figures = {};
+  let photos = {};
   let sport, view = 'scores', day, year = '', updatedAt, timer;
   let latest = 0;
   const teamNames = new Set();
@@ -457,7 +477,6 @@ if (typeof document !== 'undefined') {
   let current;
   let listTop = 0;
 
-  // sport and league come from the match itself in "My teams", otherwise from the current pickers.
   function matchCard(m, forSport, className, ...content) {
     const card = el('button', '', `card open ${className}`);
     card.append(...content);
@@ -474,12 +493,45 @@ if (typeof document !== 'undefined') {
 
   function photo(player) {
     const face = el('span', player.name.split(' ').map(w => w[0]).slice(0, 2).join(''), 'face');
+    face.dataset.player = player.name;
     if (player.photo) {
       const img = Object.assign(new Image(), { alt: '', src: player.photo });
-      img.onload = () => face.replaceChildren(img);
+      img.onload = () => { if (!face.dataset.wiki) face.replaceChildren(img); };
     }
     return face;
   }
+
+  async function addPhotos(forSport) {
+    const slots = [...$('matchDetail').querySelectorAll('[data-player]')];
+    const key = name => `${forSport}/${name}`;
+    const missing = [...new Set(slots.map(s => s.dataset.player))].filter(name => photos[key(name)] === undefined);
+    try {
+      for (let i = 0; i < missing.length; i += 50) {
+        const names = missing.slice(i, i + 50);
+        const res = await fetch(wikiURL(names));
+        if (!res.ok) break;
+        for (const [name, url] of Object.entries(wikiPhotos(await res.json(), names, forSport))) photos[key(name)] = url;
+      }
+      if (missing.length) await store.set({ photos });
+    } catch { /* photos are optional */ }
+    for (const slot of slots) {
+      const url = photos[key(slot.dataset.player)];
+      if (!url) continue;
+      const img = Object.assign(new Image(), { alt: '', src: url });
+      img.onload = () => {
+        slot.dataset.wiki = '1';
+        slot.classList.add('has-photo');
+        slot.replaceChildren(img);
+      };
+    }
+  }
+
+  const photoCredit = () => {
+    const link = el('a', 'Photos: Wikipedia / Wikimedia Commons, ESPN', 'credit');
+    link.href = 'https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia';
+    link.target = '_blank';
+    return link;
+  };
 
   const playerCell = (p, note) => {
     const name = box('', el('span', p.name));
@@ -506,7 +558,8 @@ if (typeof document !== 'undefined') {
           const [r, g, b] = [0, 2, 4].map(i => parseInt(team.color.slice(i, i + 2), 16));
           shirt.style.background = `#${team.color}`;
           shirt.style.color = r * .3 + g * .6 + b * .1 > 150 ? '#111' : '#fff';
-          return box('spot', box('kit', shirt, box('marks', ...marks(p))), el('span', p.name));
+          shirt.dataset.player = p.fullName;
+          return box('spot', box('kit', shirt, box('marks', ...marks(p))), el('span', `${p.number} ${p.name}`));
         }));
         return row;
       });
@@ -574,12 +627,13 @@ if (typeof document !== 'undefined') {
     Object.assign(match, change);
     $('matchDetail').replaceChildren(...match.sport === 'cricket' ? cricketNodes(match) : footballNodes(match));
     $('matchDetail').querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    addPhotos(match.sport);
   }
 
   function footballNodes(match) {
     const { data, m } = match;
     const teams = parsePitch(data);
-    const details = [...teams ? [pitchView(teams)] : [], ...dataTables(parseDetail(data))];
+    const details = [...teams ? [pitchView(teams), photoCredit()] : [], ...dataTables(parseDetail(data))];
     const stats = m.state === 'pre' ? [] : parseTeamStats(data);
     if (!stats.length) return details.length ? details : [el('p', 'No match details yet.')];
     const tab = match.tab || 0;
@@ -591,7 +645,7 @@ if (typeof document !== 'undefined') {
     const { parsed } = match;
     if (!parsed.innings.length) return [el('p', 'No match details yet.')];
     const tab = match.tab || 0;
-    const nodes = [choices('Match view', ['Summary', 'Scorecard'], tab, i => redraw(match, { tab: i }))];
+    const nodes = [choices('Match view', ['Summary', 'Scorecard'], tab, i => redraw(match, { tab: i })), photoCredit()];
     if (!tab) return [...nodes, ...cricketSummary(parsed)];
     const picked = Math.min(match.innings ?? parsed.innings.length - 1, parsed.innings.length - 1);
     const labels = parsed.innings.map(i => `${i.team}${parsed.innings.length > 2 ? ` ${ordinal(i.number)}` : ''}`);
@@ -616,6 +670,7 @@ if (typeof document !== 'undefined') {
         nodes = footballNodes(match);
       }
       $('matchDetail').replaceChildren(...extra, ...nodes);
+      addPhotos(forSport);
     } catch (error) {
       if (current !== match) return;
       $('matchDetail').replaceChildren(...extra, el('p', `Could not load details (${error.message}). Go back and open again.`));
@@ -937,7 +992,8 @@ if (typeof document !== 'undefined') {
   setInterval(showUpdated, 30000);
   $('tz').options[0].text = `My time zone (${Intl.DateTimeFormat().resolvedOptions().timeZone})`;
 
-  store.get(['settings', 'cache', 'figures']).then(saved => {
+  store.get(['settings', 'cache', 'figures', 'photos']).then(saved => {
+    photos = saved.photos || {};
     figures = saved.figures || {};
     settings = { ...DEFAULTS, ...saved.settings };
     cache = saved.cache || {};

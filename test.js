@@ -1,6 +1,6 @@
 // Run: node test.js  (checks parsing against the live API)
 const assert = require('assert');
-const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches } = require('./popup.js');
+const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches } = require('./popup.js');
 
 assert.deepStrictEqual(splitScore('289 & 54/2 (15 ov, target 54)'), ['289 & 54/2', '15 ov, target 54']);
 assert.deepStrictEqual(splitScore('127 & 215 (f/o)'), ['127 & 215', 'follow-on']);
@@ -27,6 +27,12 @@ const dated = [match('2026-11-01', 'post', 'a'), match('2026-11-28', 'post', 'a'
 assert.deepStrictEqual(favouriteMatches(dated, ['a'], now), [dated[1], dated[3]]);
 const ics = calendarFile(match('2026-12-05T14:00Z', 'pre', 'a'), 'soccer');
 assert(ics.includes('DTSTART:20261205T140000Z\r\n') && ics.includes('SUMMARY:a v b\\, c\r\n'), ics);
+
+const wiki = { query: { normalized: [{ from: 'a b', to: 'A b' }], redirects: [{ from: 'A b', to: 'A B' }], pages: {
+  1: { title: 'A B', description: 'English footballer', thumbnail: { source: 'u' } },
+  2: { title: 'C', description: 'American singer', thumbnail: { source: 'v' } } } } };
+assert.deepStrictEqual(wikiPhotos(wiki, ['a b', 'C', 'D'], 'soccer'), { 'a b': 'u', C: '', D: '' });
+assert(wikiURL(['A', 'B']).includes('titles=A%7CB'));
 
 const get = async path => (await fetch('https://site.api.espn.com/apis' + path)).json();
 
