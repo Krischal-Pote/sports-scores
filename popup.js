@@ -351,11 +351,13 @@ if (typeof document !== 'undefined') {
     return res.json();
   }
 
-  async function cached(key, load) {
+  // A saved copy younger than maxAge is returned without touching the network.
+  async function cached(key, load, maxAge = 0) {
+    if (cache[key] && Date.now() - cache[key].at < maxAge) return cache[key];
     try {
       const data = await load();
       cache[key] = { data, at: Date.now() };
-      cache = Object.fromEntries(Object.entries(cache).sort((a, b) => b[1].at - a[1].at).slice(0, 20));
+      cache = Object.fromEntries(Object.entries(cache).sort((a, b) => b[1].at - a[1].at).slice(0, 40));
       await store.set({ cache });
       return cache[key];
     } catch (error) {
@@ -364,14 +366,14 @@ if (typeof document !== 'undefined') {
     }
   }
 
-  const cricketPanel = () => cached('panel', async () => {
+  const cricketPanel = maxAge => cached('panel', async () => {
     const series = countryFirst((await getJSON('/site/v2/sports/cricket/scorepanel')).scores || [])
       .filter(s => !CRICKET_LEAGUES[s.leagues[0].id]);
     const entry = s => ({ id: s.leagues[0].id, name: s.leagues[0].name, matches: parseMatches(s.events) });
     const countries = series.filter(isCountry).map(entry);
     const leagues = [WTC, '8048', '23081'].map(id => ({ id, name: CRICKET_LEAGUES[id], matches: [] }));
     return [...countries, ...leagues, ...series.filter(s => !isCountry(s)).map(entry)];
-  });
+  }, maxAge);
 
   const seasonMatches = async (id, year) =>
     parseMatches((await getJSON(`/site/v2/sports/cricket/${id}/scoreboard?season=${year}`)).events || []);
@@ -381,7 +383,7 @@ if (typeof document !== 'undefined') {
 
   async function leagueOptions(forSport) {
     if (forSport === 'soccer') return Object.entries(FOOTBALL).map(([id, name]) => [id, name.replace(' - ', ' · ')]);
-    return (await cricketPanel()).data.map(s => [s.id, s.name]);
+    return (await cricketPanel(3600000)).data.map(s => [s.id, s.name]);
   }
 
   async function fillLeagues(select, forSport, selected) {
@@ -477,6 +479,7 @@ if (typeof document !== 'undefined') {
   }
 
   let current;
+  const summaries = new Map();
   let listTop = 0;
 
   function matchCard(m, forSport, className, ...content) {
@@ -661,7 +664,8 @@ if (typeof document !== 'undefined') {
     const { m, sport: forSport, league, key } = match;
     const extra = m.state === 'pre' ? [calendarLink(m, forSport)] : [];
     try {
-      const data = await getJSON(`/site/v2/sports/${forSport}/${league}/summary?event=${m.id}`);
+      const data = summaries.get(key) || await getJSON(`/site/v2/sports/${forSport}/${league}/summary?event=${m.id}`);
+      if (m.state === 'post') summaries.set(key, data);
       if (current !== match) return;
       let nodes;
       if (forSport === 'cricket') {
@@ -831,27 +835,27 @@ if (typeof document !== 'undefined') {
     };
   }
 
-  async function fetchView(id) {
+  async function fetchView(id, maxAge) {
     if (sport === 'mine') {
       if (!settings.favourites.length) return { data: { matches: [] }, at: Date.now() };
-      return cached(`mine/${settings.favourites}`, fetchMine);
+      return cached(`mine/${settings.favourites}`, fetchMine, maxAge);
     }
     if (view === 'leaders') {
       return cached(`stats/${sport}/${id}`, sport === 'cricket' ? () => fetchCricketLeaders(id)
-        : async () => ({ tables: parseLeaders(await getJSON(`/site/v2/sports/soccer/${id}/statistics`)) }));
+        : async () => ({ tables: parseLeaders(await getJSON(`/site/v2/sports/soccer/${id}/statistics`)) }), maxAge);
     }
     if (view === 'table') {
-      return cached(`seasons/${sport}/${id}/${year}`, () => fetchTables(id, year));
+      return cached(`seasons/${sport}/${id}/${year}`, () => fetchTables(id, year), maxAge);
     }
     if (sport === 'cricket' && CRICKET_LEAGUES[id]) {
-      return cached(`season/${id}`, () => inNewestSeason(id, year => seasonMatches(id, year)));
+      return cached(`season/${id}`, () => inNewestSeason(id, year => seasonMatches(id, year)), maxAge);
     }
     if (sport === 'cricket') {
-      const panel = await cricketPanel();
+      const panel = await cricketPanel(maxAge);
       return { ...panel, data: panel.data.find(s => s.id === id)?.matches || [] };
     }
     const months = monthsFor([-15, 0, 15]);
-    return cached(`scores/${id}/${months}`, () => footballMatches(id, months));
+    return cached(`scores/${id}/${months}`, () => footballMatches(id, months), maxAge);
   }
 
   function showUpdated() {
@@ -867,7 +871,7 @@ if (typeof document !== 'undefined') {
     $('offlineText').textContent = savedAt ? `Showing scores saved at ${time(savedAt)}` : 'No saved scores for this selection.';
   }
 
-  async function show(quiet = false) {
+  async function show(quiet = false, maxAge = Infinity) {
     const request = ++latest;
     const mine = sport === 'mine';
     const id = mine ? 'mine' : $('league').value;
@@ -885,22 +889,32 @@ if (typeof document !== 'undefined') {
         if (request !== latest) return;
         if ($('league').value) return show();
       }
-      const { data, at, error } = id ? await fetchView(mine ? id : $('league').value) : { data: [], at: Date.now() };
+      const read = age => id ? fetchView(mine ? id : $('league').value, age) : { data: [], at: Date.now() };
+      const draw = ({ data, at, error }, keepScroll) => {
+        const render = mine ? renderMine : view === 'table' ? renderTables : view === 'leaders' ? renderLeaders :
+          sport === 'soccer' ? renderFootball : renderSections;
+        if (!mine && view === 'scores') data.forEach(m => m.teams.forEach(t => teamNames.add(t.name)));
+        const top = $('out').scrollTop;
+        $('out').replaceChildren(...render(data));
+        $('out').scrollTop = keepScroll ? top : 0;
+        if (current) {
+          const card = $('out').querySelector(`[data-key="${current.key}"]`);
+          if (card) showSummary(card);
+          loadMatch();
+        }
+        updatedAt = at;
+        showUpdated();
+        showOffline(error, at);
+      };
+      let result = await read(maxAge);
       if (request !== latest) return;
-      const render = mine ? renderMine : view === 'table' ? renderTables : view === 'leaders' ? renderLeaders :
-        sport === 'soccer' ? renderFootball : renderSections;
-      if (!mine && view === 'scores') data.forEach(m => m.teams.forEach(t => teamNames.add(t.name)));
-      const top = $('out').scrollTop;
-      $('out').replaceChildren(...render(data));
-      $('out').scrollTop = quiet ? top : 0;
-      if (current) {
-        const card = $('out').querySelector(`[data-key="${current.key}"]`);
-        if (card) showSummary(card);
-        loadMatch();
+      draw(result, quiet);
+      if (maxAge && !result.error && Date.now() - result.at > 30000) {
+        $('updated').textContent = 'Refreshing…';
+        result = await read(0);
+        if (request !== latest) return;
+        draw(result, true);
       }
-      updatedAt = at;
-      showUpdated();
-      showOffline(error, at);
     } catch (error) {
       if (request !== latest) return;
       $('out').replaceChildren();
@@ -926,7 +940,7 @@ if (typeof document !== 'undefined') {
   function apply() {
     document.documentElement.dataset.theme = settings.theme;
     clearInterval(timer);
-    if (settings.auto) timer = setInterval(() => show(true), settings.every * 60000);
+    if (settings.auto) timer = setInterval(() => show(true, 0), settings.every * 60000);
   }
 
   async function save(change) {
@@ -1001,7 +1015,7 @@ if (typeof document !== 'undefined') {
   $('openSettings').onclick = () => openSettings(true);
   $('back').onclick = () => openSettings(false);
   $('matchBack').onclick = closeMatch;
-  $('refresh').onclick = $('retry').onclick = () => show();
+  $('refresh').onclick = $('retry').onclick = () => show(false, 0);
   const resetSeason = () => { year = ''; $('season').replaceChildren(); };
   $('league').onchange = () => { resetSeason(); show(); };
   $('season').onchange = e => { year = e.target.value; show(); };
