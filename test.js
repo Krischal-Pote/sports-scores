@@ -22,13 +22,15 @@ assert.deepStrictEqual(goalLines([goal('A', "3'"), goal('B', "9'", { ownGoal: tr
 assert.strictEqual(ballCount('25.5/50 ov, target 185'), '155 balls, 145 left');
 assert.strictEqual(ballCount('65.4 ov, target 418'), '394 balls');
 assert.strictEqual(ballCount('follow-on'), '');
-const player = (activeName, displayName, stats) => ({ activeName, athlete: { displayName },
-  linescores: [{ period: 1, statistics: { categories: [{ stats: Object.entries(stats).map(([name, displayValue]) => ({ name, displayValue })) }] } }] });
-const ball = (number, type, scoreValue, out) => ({ period: 1, over: { number }, playType: { description: type }, scoreValue, dismissal: { dismissal: out } });
-assert.deepStrictEqual(parseLive({ rosters: [{ roster: [player('striker', 'S', { runs: '3', ballsFaced: '21' }),
-  player('current bowler', 'B', { wickets: '2', conceded: '20', overs: '8.1' })] }] },
-  [ball(1, 'six', 6), ball(2, 'wide', 1), ball(2, 'four', 4), ball(2, 'out', 0, true), ball(2, 'no run', 0)]),
-  { batters: [['S *', '3 (21)']], bowler: ['B', '2/20 (8.1)'], over: ['wd', '4', 'W', '0'] });
+const who = (displayName, extra) => ({ athlete: { displayName }, ...extra });
+const ball = (number, type, scoreValue, out) => ({ period: 1, playType: { description: type }, scoreValue,
+  over: { number, overs: 1.3, complete: false }, dismissal: { dismissal: out, batsman: who('X') },
+  team: { displayName: 'Team', abbreviation: 'T' }, batsman: who('S', { totalRuns: 3, faced: 21 }), otherBatsman: who('X', { totalRuns: 0, faced: 1 }),
+  bowler: who('B', { wickets: 2, conceded: 20, overs: 8.1 }), innings: { runs: 40, wickets: 1, target: 50, remainingRuns: 10, ballLimit: 300 } });
+assert.deepStrictEqual(parseLive({ rosters: [{ roster: [{ activeName: 'striker', ...who('S') }] }] },
+  [ball(1, 'six', 6), ball(2, 'wide', 1), ball(2, 'four', 4), ball(2, 'no run', 0), ball(2, 'out', 0, true)]),
+  { batters: [['S *', '3 (21)']], bowler: ['B', '2/20 (8.1)'], over: ['wd', '4', '0', 'W'],
+    team: 'Team', score: '40/1 (1.3/50 ov, target 50)', need: 'T require 10 runs' });
 assert.deepStrictEqual(parseLive({}, []), { batters: [], bowler: undefined, over: [] });
 const days = ['20261128', '20261129', '20261205'];
 assert.strictEqual(chooseDay(days, undefined, '20261130'), '20261129');

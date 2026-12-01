@@ -223,22 +223,24 @@ function ballLabel(play) {
 }
 
 // Who is batting and bowling now, and the balls of the latest over.
+// ESPN's feeds update at different speeds, so every figure comes from the latest ball; rosters only say who has strike.
 function parseLive(data, plays) {
   const last = plays.at(-1);
-  const players = (data.rosters || []).flatMap(r => r.roster || []);
-  const active = role => {
-    const p = players.find(p => p.activeName === role);
-    const lines = (p?.linescores || []).filter(l => l.statistics?.categories && (!last || l.period === last.period));
-    return p && { name: p.athlete.displayName, stat: statsOf(lines.at(-1)) };
-  };
+  if (!last) return { batters: [], bowler: undefined, over: [] };
+  const striker = (data.rosters || []).flatMap(r => r.roster || []).find(p => p.activeName === 'striker')?.athlete.displayName;
+  const out = last.dismissal?.dismissal && last.dismissal.batsman?.athlete.displayName;
+  const { athlete, wickets, conceded, overs } = last.bowler;
+  const { runs, wickets: down, target, remainingRuns, ballLimit } = last.innings;
+  const bowled = last.over.complete ? last.over.number : last.over.overs;
+  const note = [`${bowled}${ballLimit ? `/${ballLimit / 6}` : ''} ov`, ...target ? [`target ${target}`] : []].join(', ');
   return {
-    batters: ['striker', 'non-striker'].map((role, i) => {
-      const p = active(role);
-      return p && [`${p.name}${i ? '' : ' *'}`, `${p.stat.runs ?? 0} (${p.stat.ballsFaced ?? 0})`];
-    }).filter(Boolean),
-    bowler: [active('current bowler')].filter(Boolean)
-      .map(p => [p.name, `${p.stat.wickets ?? 0}/${p.stat.conceded ?? 0} (${p.stat.overs ?? 0})`])[0],
-    over: plays.filter(p => p.period === last.period && p.over?.number === last.over?.number).map(ballLabel),
+    batters: [last.batsman, last.otherBatsman].filter(b => b?.athlete && b.athlete.displayName !== out)
+      .map(b => [`${b.athlete.displayName}${b.athlete.displayName === striker ? ' *' : ''}`, `${b.totalRuns} (${b.faced})`]),
+    bowler: [athlete.displayName, `${wickets}/${conceded} (${overs})`],
+    over: plays.filter(p => p.period === last.period && p.over.number === last.over.number).map(ballLabel),
+    team: last.team.displayName,
+    score: `${runs}/${down} (${note})`,
+    need: target && remainingRuns > 0 ? `${last.team.abbreviation} require ${remainingRuns} runs` : '',
   };
 }
 
@@ -786,7 +788,19 @@ if (typeof document !== 'undefined') {
     return [...nodes, inningsPick, ...scorecard(parsed.innings[picked])];
   }
 
+  function updateSummary({ m, sport: forSport, league, live: { team, score, need } }) {
+    const teams = m.teams.map(t => t.name === teamName({ displayName: team }) ? { ...t, score } : t);
+    showSummary(datedCard({ ...m, sport: forSport, league, teams, status: need || m.status }));
+  }
+
+  let liveTimer;
+  function pollMatch(match) {
+    clearTimeout(liveTimer);
+    if (current === match && match.live && settings.auto) liveTimer = setTimeout(loadMatch, 5000);
+  }
+
   async function loadMatch() {
+    clearTimeout(liveTimer);
     const match = current;
     const { m, sport: forSport, league, key } = match;
     const extra = m.state === 'pre' ? [calendarLink(m, forSport)] : [];
@@ -808,15 +822,20 @@ if (typeof document !== 'undefined') {
         const live = data.header?.competitions?.[0]?.status?.type?.state === 'in';
         match.live = live ? parseLive(data, await recentPlays(league, m.id).catch(() => [])) : undefined;
         if (current !== match) return;
+        if (match.live?.score) updateSummary(match);
         nodes = cricketNodes(match);
       } else {
         match.data = data;
         nodes = footballNodes(match);
       }
+      const focused = $('matchDetail').contains(document.activeElement) && document.activeElement.textContent;
       $('matchDetail').replaceChildren(...extra, ...nodes);
+      if (focused) [...$('matchDetail').querySelectorAll('button')].find(b => b.textContent === focused)?.focus({ preventScroll: true });
       addPhotos(forSport);
+      pollMatch(match);
     } catch (error) {
       if (current !== match) return;
+      if (match.live) return pollMatch(match);
       $('matchDetail').replaceChildren(...extra, el('p', `Could not load details (${error.message}). Go back and open again.`));
     }
   }
@@ -835,6 +854,7 @@ if (typeof document !== 'undefined') {
 
   function closeMatch() {
     const { key } = current;
+    clearTimeout(liveTimer);
     current = undefined;
     $('matchPage').hidden = true;
     $('main').hidden = false;
