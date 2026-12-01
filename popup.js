@@ -95,6 +95,8 @@ function parseMatches(events) {
       date: event.date,
       state,
       pause,
+      title: comp.description || '',
+      city: comp.venue?.address?.city || '',
       status: event.status.summary || comp.status?.summary || event.status.type.shortDetail || '',
       teams: comp.competitors.map(c => ({
         name: teamName(c.team),
@@ -103,6 +105,7 @@ function parseMatches(events) {
         score: state === 'pre' ? '' : c.score ?? '',
         winner: String(c.winner) === 'true',
         champion: final && String(c.winner) === 'true',
+        reds: (comp.details || []).filter(d => d.redCard && d.team?.id === c.team.id).length,
       })),
     };
   });
@@ -122,6 +125,10 @@ function splitScore(score) {
 }
 
 const isCountry = s => s.events.some(e => Number(e.competitions[0].class?.internationalClassId) > 0);
+
+// "Other OD" is skipped: ESPN uses it for some T20 games too.
+const seriesFormat = s => [...new Set(s.events.map(e => e.competitions[0].class?.generalClassCard)
+  .filter(f => f && !f.startsWith('Other')))].join(', ');
 
 function countryFirst(series) {
   return [...series].sort((a, b) => isCountry(b) - isCountry(a));
@@ -334,7 +341,7 @@ function favouriteMatches(matches, favourites, now = Date.now()) {
     (m.state === 'in' || (days(m) >= -7 && days(m) <= 14)));
 }
 
-if (typeof module !== 'undefined') module.exports = { advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches, parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions };
+if (typeof module !== 'undefined') module.exports = { advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches, parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, seriesFormat };
 
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
@@ -397,9 +404,9 @@ if (typeof document !== 'undefined') {
   const cricketPanel = maxAge => cached('panel', async () => {
     const series = countryFirst((await getJSON('/site/v2/sports/cricket/scorepanel')).scores || [])
       .filter(s => !CRICKET_LEAGUES[s.leagues[0].id]);
-    const entry = s => ({ id: s.leagues[0].id, name: s.leagues[0].name, matches: parseMatches(s.events) });
+    const entry = s => ({ id: s.leagues[0].id, name: s.leagues[0].name, format: seriesFormat(s), matches: parseMatches(s.events) });
     const countries = series.filter(isCountry).map(entry);
-    const leagues = [WTC, '8048', '23081'].map(id => ({ id, name: CRICKET_LEAGUES[id], matches: [] }));
+    const leagues = [WTC, '8048', '23081'].map(id => ({ id, name: CRICKET_LEAGUES[id], format: id === WTC ? 'Test' : 'T20', matches: [] }));
     return [...countries, ...leagues, ...series.filter(s => !isCountry(s)).map(entry)];
   }, maxAge);
 
@@ -411,7 +418,7 @@ if (typeof document !== 'undefined') {
 
   async function leagueOptions(forSport) {
     if (forSport === 'soccer') return Object.entries(FOOTBALL).map(([id, name]) => [id, name.replace(' - ', ' · ')]);
-    return (await cricketPanel(3600000)).data.map(s => [s.id, s.name]);
+    return (await cricketPanel(3600000)).data.map(s => [s.id, s.format ? `${s.name} · ${s.format}` : s.name]);
   }
 
   async function fillLeagues(select, forSport, selected) {
@@ -468,6 +475,13 @@ if (typeof document !== 'undefined') {
     const lost = match.state === 'post' && match.teams.some(t => t.winner) && !team.winner;
     const row = box(lost ? 'team lost' : 'team', teamBadge(team),
       el('span', (settings.favourites.includes(team.name) ? '★ ' : '') + team.name, 'name'));
+    for (let i = 0; i < team.reds; i++) {
+      const card = el('i', '', 'redcard');
+      card.title = 'Red card';
+      card.setAttribute('role', 'img');
+      card.setAttribute('aria-label', 'Red card');
+      row.append(card);
+    }
     if (team.champion) row.append(championMark());
     const [main, note] = splitScore(team.score);
     const score = el('span', main, 'score');
@@ -572,6 +586,11 @@ if (typeof document !== 'undefined') {
     return box('player', photo(p), name);
   };
 
+  const textOn = hex => {
+    const [r, g, b] = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+    return r * .3 + g * .6 + b * .1 > 150 ? '#111' : '#fff';
+  };
+
   function pitchView(teams) {
     const marks = p => [
       p.yellow && ['yellow', '', 'Yellow card'], p.red && ['red', '', 'Red card'],
@@ -588,9 +607,8 @@ if (typeof document !== 'undefined') {
       const lines = team.lines.map(line => {
         const row = box('line', ...(away ? line : [...line].reverse()).map(p => {
           const shirt = el('b', p.number, 'shirt');
-          const [r, g, b] = [0, 2, 4].map(i => parseInt(team.color.slice(i, i + 2), 16));
           shirt.style.background = `#${team.color}`;
-          shirt.style.color = r * .3 + g * .6 + b * .1 > 150 ? '#111' : '#fff';
+          shirt.style.color = textOn(team.color);
           shirt.dataset.player = p.fullName;
           return box('spot', box('kit', shirt, box('marks', ...marks(p))), el('span', `${p.number} ${p.name}`));
         }));
@@ -647,14 +665,24 @@ if (typeof document !== 'undefined') {
     ];
   }
 
-  function statsView(rows) {
-    return box('card stats', ...rows.map(({ label, home, away }) => {
-      const bar = el('div', '', 'bar');
-      const total = Math.max(home, 0) + Math.max(away, 0); // goals prevented can be negative
-      const share = total ? Math.max(home, 0) / total * 100 : 50;
-      bar.style.background = total ? `linear-gradient(90deg, var(--accent) ${share}%, var(--dim) ${share}%)` : 'var(--raised)';
-      return box('stat', box('values', el('b', home), el('span', label), el('b', away)), bar);
-    }));
+  const LOWER_IS_BETTER = ['Big chances missed', 'Fouls', 'Offsides', 'Yellow cards', 'Red cards'];
+
+  // The better side of each row gets a pill in its team colour.
+  function statsView(rows, { data, m }) {
+    const colors = [...data.boxscore.teams].sort((a, b) => (b.homeAway === 'home') - (a.homeAway === 'home'))
+      .map(t => t.team.color || '888888');
+    const value = (row, side) => {
+      const [own, other] = side ? [row.away, row.home] : [row.home, row.away];
+      const cell = el('b', row.label.endsWith('%') ? `${own}%` : own);
+      if (own !== other && own < other === LOWER_IS_BETTER.includes(row.label)) {
+        cell.style.background = `#${colors[side]}`;
+        cell.style.color = textOn(colors[side]);
+      }
+      return cell;
+    };
+    return box('card stats',
+      box('values', teamBadge(m.teams[0]), el('strong', 'Team stats'), teamBadge(m.teams[1])),
+      ...rows.map(row => box('values', value(row, 0), el('span', row.label.replace(/ %$/, '')), value(row, 1))));
   }
 
   function redraw(match, change) {
@@ -672,7 +700,7 @@ if (typeof document !== 'undefined') {
     if (!stats.length) return details.length ? details : [el('p', 'No match details yet.')];
     const tab = match.tab || 0;
     return [choices('Match view', ['Lineups', 'Stats'], tab, i => redraw(match, { tab: i })),
-      ...tab ? [statsView(stats)] : details];
+      ...tab ? [statsView(stats, match)] : details];
   }
 
   function cricketNodes(match) {
@@ -744,12 +772,22 @@ if (typeof document !== 'undefined') {
   function datedCard(m) {
     const forSport = m.sport || 'cricket';
     const football = forSport === 'soccer';
-    const when = [format(m.date, { weekday: 'short', day: 'numeric', month: 'short' }), time(m.date), m.leagueName];
+    const date = format(m.date, { weekday: 'short', day: 'numeric', month: 'short' });
+    const teams = box('teams', ...m.teams.map(t => teamRow(t, m)));
+    if (football) {
+      const when = [date, time(m.date), m.leagueName].filter(Boolean).join(' · ');
+      return matchCard(m, forSport, '',
+        box('meta', el('span', when), pill(m.state !== 'pre' ? m.status : stateLabel(m), m)), teams);
+    }
+    const upcoming = m.state === 'pre';
+    const day = dayKey(m.date) === dayKey(addDays(0)) ? 'Today' : date;
     const content = [
-      box('meta', el('span', when.filter(Boolean).join(' · ')), pill(football && m.state !== 'pre' ? m.status : stateLabel(m), m)),
-      box('teams', ...m.teams.map(t => teamRow(t, m)))];
-    if (!football && m.state !== 'pre' && m.status) {
-      content.push(el('div', (m.state === 'post' ? '✓ ' : '') + m.status.replace(/\bwkts?\b/, 'wickets'), 'result'));
+      box('meta', pill(upcoming ? 'Upcoming' : stateLabel(m), m),
+        el('span', [m.leagueName, m.title, m.city, !upcoming && date].filter(Boolean).join(' • '))),
+      upcoming ? box('fixture', teams, box('start', el('span', day), el('strong', time(m.date)))) : teams];
+    // Before the start, "Starts at 09:30 local time" would only compete with the viewer's own time.
+    if (m.status && !(upcoming && /^(starts|match starts|scheduled)/i.test(m.status))) {
+      content.push(el('div', m.status.replace(/\bwkts?\b/, 'wickets'), 'result'));
     }
     return matchCard(m, forSport, '', ...content);
   }

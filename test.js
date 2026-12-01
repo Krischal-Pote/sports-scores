@@ -1,6 +1,6 @@
 // Run: node test.js  (checks parsing against the live API)
 const assert = require('assert');
-const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches } = require('./popup.js');
+const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, seriesFormat, advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches } = require('./popup.js');
 
 assert.deepStrictEqual(splitScore('289 & 54/2 (15 ov, target 54)'), ['289 & 54/2', '15 ov, target 54']);
 assert.deepStrictEqual(splitScore('127 & 215 (f/o)'), ['127 & 215', 'follow-on']);
@@ -13,6 +13,9 @@ assert.strictEqual(status('Live'), '');
 const series = (name, id) => ({ name, events: [{ competitions: [{ class: { internationalClassId: id } }] }] });
 assert.deepStrictEqual(countryFirst([series('club', '0'), series('country', '1'), series('club2', '0')]).map(s => s.name),
   ['country', 'club', 'club2']);
+const formats = (...cards) => seriesFormat({ events: cards.map(c => ({ competitions: [{ class: { generalClassCard: c } }] })) });
+assert.strictEqual(formats('Test', 'Test'), 'Test');
+assert.strictEqual(formats('ODI', 'Other OD', undefined), 'ODI');
 const days = ['20261128', '20261129', '20261205'];
 assert.strictEqual(chooseDay(days, undefined, '20261130'), '20261129');
 assert.strictEqual(chooseDay(days, '20261205', '20261130'), '20261205');
@@ -44,6 +47,8 @@ const get = async path => (await fetch('https://site.api.espn.com/apis' + path))
 
   const matches = parseMatches((await get('/site/v2/sports/soccer/eng.1/scoreboard?limit=200&dates=202611')).events);
   assert(matches.some(m => m.state === 'post' && m.teams.every(t => t.score !== '')), 'no final scores');
+
+  assert(matches.some(m => m.teams.some(t => t.reds)), 'no red cards');
 
   const panel = (await get('/site/v2/sports/cricket/scorepanel')).scores;
   assert(parseMatches(panel[0].events).length > 0, 'no cricket matches');

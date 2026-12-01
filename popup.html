@@ -90,10 +90,10 @@
   .best { display: flex; justify-content: space-between; gap: 8px; padding: 10px; font-size: 12px; }
   .best > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
   .best > div + div .player { flex-direction: row-reverse; text-align: right; }
-  .stats { display: flex; flex-direction: column; gap: 12px; padding: 12px; }
-  .values { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
-  .values span { color: var(--dim); }
-  .bar { height: 5px; border-radius: 3px; }
+  .stats { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+  .values { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
+  .values b { min-width: 44px; padding: 2px 8px; border-radius: 10px; text-align: center; }
+  .values .badge { margin: 0 8px; }
   #matchDetail td { white-space: pre-line; }
   .calendar { color: var(--text); font-weight: 600; }
   #view button { padding: 6px 8px; }
@@ -113,9 +113,13 @@
   .badge.logo-img { background: none; }
   .badge img { width: 100%; height: 100%; object-fit: contain; }
   .cell-team { display: flex; align-items: center; gap: 6px; }
+  .redcard { width: 8px; height: 11px; flex: none; border-radius: 2px; background: #e5484d; }
   .champion { width: 16px; height: 16px; flex: none; border-radius: 50%; background: #f5c542; color: #1c1200;
     display: inline-grid; place-items: center; font-size: 10px; font-weight: 800; }
-  .meta { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px;
+  .fixture { display: flex; align-items: center; }
+  .start { padding-right: 12px; text-align: right; color: var(--dim); font-size: 11px; }
+  .start strong { display: block; color: var(--text); font-size: 15px; }
+  .meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px;
     border-bottom: 1px solid var(--line); color: var(--dim); font-size: 11px; }
   .result { padding: 8px 12px; background: color-mix(in srgb, var(--accent) 10%, transparent); font-weight: 600; font-size: 12px; }
   table { width: 100%; border-collapse: collapse; background: var(--card); font-size: 12px; }
