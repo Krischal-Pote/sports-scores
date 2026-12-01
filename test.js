@@ -26,18 +26,25 @@ const who = (displayName, extra) => ({ athlete: { displayName }, ...extra });
 const ball = (number, type, scoreValue, out) => ({ period: 1, playType: { description: type }, scoreValue,
   over: { number, overs: 1.3, complete: false }, dismissal: { dismissal: out, batsman: who('X') },
   team: { displayName: 'Team', abbreviation: 'T' }, batsman: who('S', { totalRuns: 3, faced: 21 }), otherBatsman: who('X', { totalRuns: 0, faced: 1 }),
-  bowler: who('B', { wickets: 2, conceded: 20, overs: 8.1 }), innings: { runs: 40, wickets: 1, target: 50, remainingRuns: 10, ballLimit: 300 } });
+  bowler: who('B', { wickets: 2, conceded: 20, overs: 8.1, balls: 49 }), otherBowler: who('C', { wickets: 0, conceded: 9, overs: 3, balls: 18 }), innings: { runs: 40, wickets: 1, target: 50, remainingRuns: 10, ballLimit: 300 } });
 assert.deepStrictEqual(parseLive({ rosters: [{ roster: [{ activeName: 'striker', ...who('S') }] }] },
-  [ball(1, 'six', 6), ball(2, 'wide', 1), ball(2, 'four', 4), ball(2, 'no run', 0), { ...ball(2, 'out', 0, true), dismissal: { dismissal: true, type: 'leg before wicket', batsman: who('X'), text: 'X  lbw b B 0 (2b 0x4 0x6) SR: 0' } }]),
-  { batters: [['S *', '3 (21)']], bowler: ['B', '2/20 (8.1)'], over: ['wd', '4', '0', 'LBW'], wicket: 'X  lbw b B 0 (2)', facts: [],
+  [ball(1, 'six', 6), ball(2, 'wide', 1), ball(2, 'four', 4), ball(2, 'no run', 0), { ...ball(2, 'out', 0, true), dismissal: { dismissal: true, type: 'leg before wicket', batsman: who('X') } }]),
+  { links: {}, batters: [['S 🏏', 3, 21, 0, 0, '14.29']], bowlers: [['B', 8.1, 0, 20, 2, '2.45'], ['C', 3, 0, 9, 0, '3.00']], over: ['wd', '4', '0', 'LBW'], facts: [],
     team: 'Team', score: '40/1 (1.3/50 ov, target 50)', need: 'T require 10 runs' });
 const side = (abbreviation, line) => ({ team: { abbreviation }, linescores: [{ period: 1, reviews: { remaining: 1, reviewsPermitted: 2 }, ...line }] });
 const chase = ball(1, 'four', 4);
 Object.assign(chase.innings, { runRate: 4.5, remainingBalls: 30 });
 assert.deepStrictEqual(parseLive({ header: { competitions: [{ competitors: [
   side('A', { isBatting: true, partnerships: [{ runs: 9, fowType: 'end of innings', batsmen: [{ balls: '4' }, { balls: '2' }] }] }), side('B')] }] } }, [chase]).facts,
-  [['Run rate', '4.50'], ['Required rate', '2.00'], ['Partnership', '9 (6)'], ['Reviews left', 'A 1 · B 1']]);
-assert.deepStrictEqual(parseLive({}, []), { batters: [], bowler: undefined, over: [] });
+  [['CRR', '4.50'], ['RRR', '2.00'], ['Partnership', '9 (6)'], ['Reviews left', 'A 1 · B 1']]);
+assert.strictEqual(parseLive({}, [chase]).score, '40/1 (1.3/50 ov, CRR 4.50, target 50)');
+assert.strictEqual(ballCount('1.3/50 ov, CRR 4.50, target 50'), '9 balls, 291 left');
+const gone = (name, wickets, runs) => ({ ...who(name), linescores: [{ period: 1,
+  statistics: { categories: [{ stats: [{ name: 'runs', displayValue: '18' }, { name: 'ballsFaced', displayValue: '17' }] }] },
+  linescores: [{ statistics: { batting: { outDetails: { shortText: 'b B', details: { innings: { wickets, runs }, over: { overs: 6.5 } } } } } }] }] });
+assert.deepStrictEqual(parseLive({ rosters: [{ roster: [gone('Late', 3, 34), gone('Early', 1, 2)] }] }, [ball(1, 'four', 4)]).facts,
+  [['Last bat', 'Late 18 (17b) · b B'], ['FOW', '34/3 (6.5 ov)']]);
+assert.deepStrictEqual(parseLive({}, []), { batters: [], bowlers: [], over: [] });
 const days = ['20261128', '20261129', '20261205'];
 assert.strictEqual(chooseDay(days, undefined, '20261130'), '20261129');
 assert.strictEqual(chooseDay(days, '20261205', '20261130'), '20261205');
@@ -147,6 +154,8 @@ const get = async path => (await fetch('https://site.api.espn.com/apis' + path))
   assert(events.rows.some(r => r[2] === '🟨 Yellow Card' && !r[1].includes('👟')), 'bad card row');
   const t20 = parseCricket(await get('/site/v2/sports/cricket/8048/summary?event=1535465'));
   assert.strictEqual(t20.innings.length, 2);
+  assert(t20.innings[0].batting.every(p => /cricinfo\.com\/cricketers\/[a-z0-9-]+-\d+$/.test(p.link)), 'no profile link');
+  assert(t20.lineups.length === 2 && t20.lineups.every(l => l.players.length >= 11), 'no playing XI');
   assert(t20.innings.every(i => i.batting.length > 1 && i.bowling.length > 1 && i.fall.length), 'thin scorecard');
   const test = parseCricket(await get('/site/v2/sports/cricket/24469/summary?event=1539443'));
   assert.deepStrictEqual(test.innings.map(i => i.score), ['356', '246', '307/5d', '150/1']);

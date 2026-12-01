@@ -225,37 +225,54 @@ function ballLabel(play) {
   return extra ? `${play.scoreValue > 1 ? play.scoreValue : ''}${extra}` : String(play.scoreValue);
 }
 
+const rate = (runs, balls, per) => balls ? (runs * per / balls).toFixed(2) : '0.00';
+
+const profile = a => a?.id
+  ? `https://www.cricinfo.com/cricketers/${a.displayName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${a.id}` : '';
+
 // Who is batting and bowling now, and the balls of the latest over.
 // ESPN's feeds update at different speeds, so every figure comes from the latest ball; rosters only say who has strike.
 function parseLive(data, plays) {
   const last = plays.at(-1);
-  if (!last) return { batters: [], bowler: undefined, over: [] };
+  if (!last) return { batters: [], bowlers: [], over: [] };
   const striker = (data.rosters || []).flatMap(r => r.roster || []).find(p => p.activeName === 'striker')?.athlete.displayName;
   const out = last.dismissal?.dismissal && last.dismissal.batsman?.athlete.displayName;
-  const { athlete, wickets, conceded, overs } = last.bowler;
   const { runs, wickets: down, target, remainingRuns, remainingBalls, ballLimit, runRate } = last.innings;
   const lines = (data.header?.competitions?.[0]?.competitors || []).flatMap(c =>
     (c.linescores || []).filter(l => l.period === last.period).map(line => ({ team: c.team.abbreviation, line })));
   // The unfinished stand is the last one; right after a wicket there is none yet.
   const stand = lines.find(l => l.line.isBatting)?.line.partnerships?.at(-1);
   const facts = [
-    ...runRate !== undefined ? [['Run rate', Number(runRate).toFixed(2)]] : [],
-    ...target && remainingRuns > 0 && remainingBalls > 0 ? [['Required rate', (remainingRuns * 6 / remainingBalls).toFixed(2)]] : [],
+    ...runRate !== undefined ? [['CRR', Number(runRate).toFixed(2)]] : [],
+    ...target && remainingRuns > 0 && remainingBalls > 0 ? [['RRR', (remainingRuns * 6 / remainingBalls).toFixed(2)]] : [],
     ...stand && stand.fowType !== 'out'
       ? [['Partnership', `${stand.runs} (${stand.batsmen.reduce((sum, b) => sum + Number(b.balls), 0)})`]] : [],
   ];
   const reviews = lines.filter(l => l.line.reviews?.reviewsPermitted).map(l => `${l.team} ${l.line.reviews.remaining}`);
   if (reviews.length) facts.push(['Reviews left', reviews.join(' · ')]);
-  // dismissal.text reads "Name lbw b Bowler 0 (2b 0x4 0x6) SR: 0"; keep the part before the figures.
-  const wicket = plays.findLast(p => p.period === last.period && p.dismissal?.dismissal)?.dismissal.text;
+  const fallen = (data.rosters || []).flatMap(r => r.roster || []).flatMap(p => {
+    const line = p.linescores?.find(l => l.period === last.period && l.statistics?.categories);
+    const out = line?.linescores?.[0]?.statistics?.batting?.outDetails;
+    return out?.details?.innings ? [{ name: p.athlete.displayName, stat: statsOf(line), out }] : [];
+  }).sort((a, b) => a.out.details.innings.wickets - b.out.details.innings.wickets).at(-1);
+  if (fallen) {
+    const { name, stat, out: { shortText, details: { innings, over } } } = fallen;
+    facts.push(['Last bat', `${name} ${stat.runs} (${stat.ballsFaced}b) · ${plainText(shortText)}`],
+      ['FOW', `${innings.runs}/${innings.wickets} (${over?.overs} ov)`]);
+  }
   const bowled = last.over.complete ? last.over.number : last.over.overs;
-  const note = [`${bowled}${ballLimit ? `/${ballLimit / 6}` : ''} ov`, ...target ? [`target ${target}`] : []].join(', ');
+  const note = [`${bowled}${ballLimit ? `/${ballLimit / 6}` : ''} ov`, ...runRate !== undefined ? [`CRR ${Number(runRate).toFixed(2)}`] : [],
+    ...target ? [`target ${target}`] : []].join(', ');
+  const links = Object.fromEntries([last.batsman, last.otherBatsman, last.bowler, last.otherBowler]
+    .filter(p => p?.athlete?.id)
+    .map(p => [`${p.athlete.displayName}${p.athlete.displayName === striker ? ' 🏏' : ''}`, profile(p.athlete)]));
   return {
+    links,
     batters: [last.batsman, last.otherBatsman].filter(b => b?.athlete && b.athlete.displayName !== out)
-      .map(b => [`${b.athlete.displayName}${b.athlete.displayName === striker ? ' *' : ''}`, `${b.totalRuns} (${b.faced})`]),
-    bowler: [athlete.displayName, `${wickets}/${conceded} (${overs})`],
+      .map(b => [`${b.athlete.displayName}${b.athlete.displayName === striker ? ' 🏏' : ''}`, b.totalRuns, b.faced, b.fours || 0, b.sixes || 0, rate(b.totalRuns, b.faced, 100)]),
+    bowlers: [last.bowler, last.otherBowler].filter(b => b?.athlete?.displayName)
+      .map(b => [b.athlete.displayName, b.overs, b.maidens || 0, b.conceded, b.wickets, rate(b.conceded, b.balls, 6)]),
     over: plays.filter(p => p.period === last.period && p.over.number === last.over.number).map(ballLabel),
-    wicket: plainText(wicket).replace(/ SR:.*$/, '').replace(/\s+\((\d+)b[^)]*\)/, ' ($1)'),
     facts,
     team: last.team.displayName,
     score: `${runs}/${down} (${note})`,
@@ -266,7 +283,7 @@ function parseLive(data, plays) {
 function parseCricket(data) {
   const competition = data.header?.competitions?.[0];
   const competitors = competition?.competitors || [];
-  const person = a => ({ name: a.displayName, photo: a.headshot?.href || '' });
+  const person = a => ({ name: a.displayName, photo: a.headshot?.href || '', link: profile(a) });
   const players = teamId => (data.rosters || []).find(r => r.team.id === teamId)?.roster || [];
   const innings = competitors.flatMap(c => (c.linescores || []).filter(l => l.isBatting).map(total => ({ c, total })))
     .sort((a, b) => a.total.period - b.total.period)
@@ -279,13 +296,13 @@ function parseCricket(data) {
       const out = b => b.line.linescores?.[0]?.statistics?.batting?.outDetails;
       const batting = squad.filter(b => b.stat.batted === '1').sort((a, b) => a.stat.battingPosition - b.stat.battingPosition)
         .map(b => ({
-          name: b.name, photo: b.photo, how: plainText(out(b)?.shortText) || 'not out',
+          name: b.name, photo: b.photo, link: b.link, how: plainText(out(b)?.shortText) || 'not out',
           runs: b.stat.runs, balls: b.stat.ballsFaced, fours: b.stat.fours, sixes: b.stat.sixes, rate: b.stat.strikeRate,
         }));
       const bowling = competitors.filter(o => o !== c).flatMap(o => entries(o.team.id))
         .filter(b => Number(b.stat.overs) > 0).sort((a, b) => a.stat.bowlingPosition - b.stat.bowlingPosition)
         .map(b => ({
-          name: b.name, photo: b.photo, overs: b.stat.overs, maidens: b.stat.maidens, runs: b.stat.conceded,
+          name: b.name, photo: b.photo, link: b.link, overs: b.stat.overs, maidens: b.stat.maidens, runs: b.stat.conceded,
           wickets: b.stat.wickets, economy: Number(b.stat.economyRate).toFixed(2),
         }));
       const extra = statsOf(total);
@@ -307,7 +324,15 @@ function parseCricket(data) {
     .filter(i => i.batting.length);
   const awards = (competition?.status?.featuredAthletes || []).filter(f => /^playerOfThe/.test(f.name) && f.athlete)
     .map(f => ({ ...person(f.athlete), title: f.displayName, team: f.team?.name || '' }));
-  return { innings, awards };
+  const lineups = competitors.map(c => ({
+    team: c.team.displayName || c.team.name,
+    players: players(c.team.id).filter(p => p.starter).map(p => ({
+      ...person(p.athlete),
+      name: `${p.athlete.displayName}${p.captain ? ' (c)' : ''}`,
+      role: p.position?.name === 'Unknown' ? '' : p.position?.name || '',
+    })),
+  })).filter(l => l.players.length);
+  return { innings, awards, lineups };
 }
 
 function parseTeamStats(data, advanced = []) {
@@ -652,8 +677,16 @@ if (typeof document !== 'undefined') {
     return link;
   };
 
+  const playerName = (text, url) => {
+    if (!url) return el('span', text);
+    const link = el('a', text, 'profile');
+    link.href = url;
+    link.target = '_blank';
+    return link;
+  };
+
   const playerCell = (p, note) => {
-    const name = box('', el('span', p.name));
+    const name = box('', playerName(p.name, p.link));
     if (note) name.append(el('small', note));
     return box('player', photo(p), name);
   };
@@ -705,15 +738,15 @@ if (typeof document !== 'undefined') {
   };
 
   function cricketSummary({ innings, awards }) {
-    const figures = (p, line) => box('player', photo(p), box('', el('span', p.name), el('small', line)));
+    const figures = (p, ...lines) => box('player', photo(p), box('', playerName(p.name, p.link), ...lines.map(line => el('small', line))));
     return [
-      ...awards.map(a => box('card award', box('', el('small', a.title), el('strong', a.name), el('small', a.team)), photo(a))),
+      ...awards.map(a => box('card award', box('', el('small', a.title), playerName(a.name, a.link), el('small', a.team)), photo(a))),
       ...innings.flatMap(i => [
         heading(`${i.team} · ${i.score}`, `${ordinal(i.number)} innings`),
         box('card best',
-          box('', ...[...i.batting].sort((a, b) => b.runs - a.runs).slice(0, 2).map(p => figures(p, `${p.runs} (${p.balls}) · ${p.how}`))),
+          box('', ...[...i.batting].sort((a, b) => b.runs - a.runs).slice(0, 2).map(p => figures(p, `${p.runs} (${p.balls}) · ${p.how}`, `SR ${p.rate} · 4s ${p.fours} · 6s ${p.sixes}`))),
           box('', ...[...i.bowling].sort((a, b) => b.wickets - a.wickets || a.runs - b.runs).slice(0, 2)
-            .map(p => figures(p, `${p.wickets}/${p.runs} (${p.overs})`)))),
+            .map(p => figures(p, `${p.wickets}/${p.runs} (${p.overs})`, `Econ ${p.economy}`)))),
       ]),
     ];
   }
@@ -736,6 +769,12 @@ if (typeof document !== 'undefined') {
         i.bowling.map(p => [playerCell(p), p.overs, p.maidens, p.runs, p.wickets, p.economy])),
     ];
   }
+
+  const playingXI = lineups => lineups.flatMap(l => {
+    const card = dataTable({ head: [l.team], rows: l.players.map(p => [playerCell(p, p.role)]) });
+    card.classList.add('scorecard');
+    return [card];
+  });
 
   const LOWER_IS_BETTER = ['Big chances missed', 'Fouls', 'Offsides', 'Yellow cards', 'Red cards'];
 
@@ -775,15 +814,22 @@ if (typeof document !== 'undefined') {
       ...tab ? [statsView(stats, match)] : details];
   }
 
-  function liveView({ batters, bowler, over, wicket, facts = [] }) {
-    const rows = [...batters, ...bowler ? [[`🎯 ${bowler[0]}`, bowler[1]]] : []];
-    if (!rows.length && !over.length) return [];
-    const line = ([name, figures]) => box('values', el('span', name), el('b', figures));
+  function liveView({ batters, bowlers, over, facts = [], links = {} }) {
+    if (!batters.length && !bowlers.length && !over.length) return [];
+    const table = (head, rows) => {
+      if (!rows.length) return [];
+      const card = dataTable({ head, rows });
+      card.classList.add('scorecard');
+      return [card];
+    };
     const balls = box('over', el('span', 'This over'),
       ...over.map(ball => el('b', ball, /^[A-Z]/.test(ball) ? 'wicket' : /^[46]$/.test(ball) ? 'boundary' : '')));
-    const extra = [...facts, ...wicket ? [['Last wicket', wicket]] : []]
-      .map(([label, value]) => box('over', el('span', label), el('span', value)));
-    return [box('card stats', ...rows.map(line), ...over.length ? [balls] : [], ...extra)];
+    const extra = facts.map(([label, value]) => box('over', el('span', label), el('span', value)));
+    return [
+      ...table(['Batters', 'R', 'B', '4s', '6s', 'SR'], batters.map(([name, ...rest]) => [playerName(name, links[name]), ...rest])),
+      ...table(['Bowlers', 'O', 'M', 'R', 'W', 'Econ'], bowlers.map(([name, ...rest], i) => [box('', ...i ? [] : ['⚾ '], playerName(name, links[name])), ...rest])),
+      box('card stats', ...over.length ? [balls] : [], ...extra),
+    ];
   }
 
   // ESPN pages ball-by-ball oldest first, so an over can straddle the last two pages.
@@ -798,10 +844,15 @@ if (typeof document !== 'undefined') {
   function cricketNodes(match) {
     const { parsed } = match;
     const live = match.live ? liveView(match.live) : [];
-    if (!parsed.innings.length) return live.length ? live : [el('p', 'No match details yet.')];
+    const xi = playingXI(parsed.lineups);
+    if (!parsed.innings.length) {
+      const early = [...live, ...xi.length ? [photoCredit(), ...xi] : []];
+      return early.length ? early : [el('p', 'No match details yet.')];
+    }
     const tab = match.tab || 0;
-    const nodes = [...live, choices('Match view', ['Summary', 'Scorecard'], tab, i => redraw(match, { tab: i })), photoCredit()];
+    const nodes = [...live, choices('Match view', ['Summary', 'Scorecard', 'Playing XI'], tab, i => redraw(match, { tab: i })), photoCredit()];
     if (!tab) return [...nodes, ...cricketSummary(parsed)];
+    if (tab === 2) return [...nodes, ...xi.length ? xi : [el('p', 'Teams not announced.')]];
     const picked = Math.min(match.innings ?? parsed.innings.length - 1, parsed.innings.length - 1);
     const labels = parsed.innings.map(i => `${i.team}${parsed.innings.length > 2 ? ` ${ordinal(i.number)}` : ''}`);
     const inningsPick = choices('Innings', labels, picked, i => redraw(match, { innings: i }));

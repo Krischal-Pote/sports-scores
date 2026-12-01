@@ -78,13 +78,16 @@
     display: grid; place-items: center; font-size: 10px; font-weight: 700; }
   .face img { width: 100%; height: 100%; object-fit: cover; }
   .player { display: flex; align-items: center; gap: 8px; text-align: left; min-width: 0; }
+  a.profile { color: inherit; text-decoration: none; font-weight: inherit; }
+  a.profile:hover, a.profile:focus-visible { text-decoration: underline; }
   .player small { display: block; color: var(--dim); font-size: 10px; }
   .scorecard th:first-child, .scorecard td:first-child { text-align: left; padding-left: 8px; }
   .scorecard th:nth-child(2), .scorecard td:nth-child(2) { text-align: right; }
   .note { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; font-size: 12px; }
   .note span { color: var(--dim); }
   .award { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; }
-  .award small, .award strong { display: block; }
+  .award small, .award a, .award span:not(.face) { display: block; font-weight: 700; }
+  .award small { font-weight: 400; }
   .award small { color: var(--dim); font-size: 11px; }
   .award .face { width: 48px; height: 48px; }
   .best { display: flex; justify-content: space-between; gap: 8px; padding: 10px; font-size: 12px; }
@@ -115,7 +118,7 @@
   .cell-team { display: flex; align-items: center; gap: 6px; }
   .goals { margin: -4px 0 0 36px; color: var(--dim); font-size: 10px; }
   .over { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 11px; color: var(--dim); }
-  .over span { margin-right: auto; }
+  .over span:first-child { margin-right: auto; }
   .over b { min-width: 22px; padding: 3px 4px; border-radius: 11px; background: var(--raised); color: var(--text); text-align: center; }
   .over .boundary { background: var(--accent); color: var(--on-accent); }
   .over .wicket { background: #e5484d; color: #fff; }
