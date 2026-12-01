@@ -87,6 +87,7 @@ function parseMatches(events) {
       event.status.type.description : '';
     const final = state === 'post' && (comp.description === 'Final' || event.season?.slug === 'final');
     return {
+      id: event.id,
       date: event.date,
       state,
       pause,
@@ -101,6 +102,11 @@ function parseMatches(events) {
       })),
     };
   });
+  return parseOrder(matches);
+}
+
+// Started matches newest first, then upcoming soonest first.
+function parseOrder(matches) {
   const upcoming = m => m.state === 'pre';
   return matches.sort((a, b) => upcoming(a) - upcoming(b) ||
     (upcoming(a) ? 1 : -1) * (new Date(a.date) - new Date(b.date)));
@@ -126,7 +132,61 @@ function pinFavourites(matches, favourites) {
   return [...matches].sort((a, b) => isFav(b) - isFav(a));
 }
 
-if (typeof module !== 'undefined') module.exports = { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions };
+// Detail and leader data share one shape: [{ name, head, rows }], column 2 being the text column.
+function parseDetail(data, sport) {
+  if (sport === 'cricket') {
+    const card = (c, name, head, row) => ({ name, head: ['#', ...head], rows: c.playerDetails.map((p, i) => [i + 1, ...row(p)]) });
+    return [...(data.matchcards || [])]
+      .sort((a, b) => a.inningsNumber - b.inningsNumber || a.headline.localeCompare(b.headline))
+      .flatMap(c => {
+        if (c.headline === 'Batting') {
+          return [card(c, `${c.teamName} batting · ${c.runs ?? ''} ${c.total ?? ''}`, ['Batter', 'R', 'B', '4s', '6s'],
+            p => [p.dismissal ? `${p.playerName} · ${p.dismissal}` : p.playerName, p.runs, p.ballsFaced, p.fours, p.sixes])];
+        }
+        if (c.headline === 'Bowling') {
+          return [card(c, `${c.teamName} bowling`, ['Bowler', 'O', 'M', 'R', 'W'],
+            p => [p.playerName, p.overs, p.maidens, p.conceded, p.wickets])];
+        }
+        return [];
+      });
+  }
+  const events = (data.keyEvents || []).filter(e => e.scoringPlay || /card/.test(e.type.type))
+    .map(e => [e.clock?.displayValue || '', e.participants?.[0]?.athlete.displayName || e.shortText || '',
+      e.type.text, e.team?.displayName || '']);
+  const lineups = (data.rosters || []).map(r => ({
+    name: `${r.team.displayName} lineup ${r.formation || ''}`,
+    head: ['#', 'Player'],
+    rows: (r.roster || []).filter(p => p.starter).map(p => [p.jersey || '', p.athlete.displayName]),
+  }));
+  return [{ name: 'Goals and cards', head: ['Min', 'Player', 'Event', 'Team'], rows: events }, ...lineups]
+    .filter(t => t.rows.length);
+}
+
+function parseLeaders(data) {
+  return (data.stats || []).filter(s => s.leaders?.length).map(s => ({
+    name: s.displayName,
+    head: ['#', 'Player', 'Team', s.abbreviation || s.displayName],
+    rows: s.leaders.slice(0, 10).map((l, i) =>
+      [i + 1, l.athlete.displayName, l.athlete.team?.abbreviation || '', l.value]),
+  }));
+}
+
+function calendarFile(match, sport) {
+  const stamp = date => new Date(date).toISOString().replace(/[-:]|\.\d{3}/g, '');
+  const title = match.teams.map(t => t.name).join(' v ').replace(/[\;,]/g, '\\$&').replace(/[\r\n]+/g, ' ');
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Scores extension//EN', 'BEGIN:VEVENT',
+    `UID:${match.id}@scores-extension`, `DTSTAMP:${stamp(Date.now())}`, `DTSTART:${stamp(match.date)}`,
+    `DURATION:PT${sport === 'cricket' ? 4 : 2}H`, `SUMMARY:${title}`, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+}
+
+// Live matches, plus favourites' matches from a week back to two weeks ahead.
+function favouriteMatches(matches, favourites, now = Date.now()) {
+  const days = m => (new Date(m.date) - now) / 86400000;
+  return matches.filter(m => m.teams.some(t => favourites.includes(t.name)) &&
+    (m.state === 'in' || (days(m) >= -7 && days(m) <= 14)));
+}
+
+if (typeof module !== 'undefined') module.exports = { parseDetail, parseLeaders, calendarFile, favouriteMatches, parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions };
 
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
@@ -136,6 +196,7 @@ if (typeof document !== 'undefined') {
   let sport, view = 'scores', day, year = '', updatedAt, timer;
   let latest = 0;
   const teamNames = new Set();
+  const opened = new Map(); // expanded match id -> last detail nodes, so refreshes keep it open
 
   const store = globalThis.chrome?.storage?.local || {
     get: async keys => Object.fromEntries(keys.map(k => [k, JSON.parse(localStorage.getItem(k) ?? 'null') ?? undefined])),
@@ -269,17 +330,69 @@ if (typeof document !== 'undefined') {
 
   function footballCard(m) {
     const when = box('when', ...(m.state === 'pre' ? [el('strong', time(m.date))] : [pill(m.status, m), el('span', time(m.date))]));
-    return box('card match', when, box('teams', ...m.teams.map(t => teamRow(t, m))));
+    return matchCard(m, 'soccer', 'match', when, box('teams', ...m.teams.map(t => teamRow(t, m))));
   }
 
-  function cricketCard(m) {
-    const card = box('card',
-      box('meta', el('span', `${format(m.date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${time(m.date)}`), pill(stateLabel(m), m)),
-      box('teams', ...m.teams.map(t => teamRow(t, m))));
-    if (m.state !== 'pre' && m.status) {
-      card.append(el('div', (m.state === 'post' ? '✓ ' : '') + m.status.replace(/\bwkts?\b/, 'wickets'), 'result'));
-    }
+  function dataTable({ head, rows }) {
+    const table = el('table');
+    [head, ...rows].forEach((row, i) => {
+      const tr = table.insertRow();
+      tr.append(...row.map(cell => el(i ? 'td' : 'th', cell)));
+    });
+    return box('card', table);
+  }
+
+  const dataTables = tables => tables.flatMap(t => [heading(t.name), dataTable(t)]);
+
+  function calendarLink(m, sport) {
+    const link = el('a', '📅 Add to calendar', 'calendar');
+    link.href = `data:text/calendar;charset=utf-8,${encodeURIComponent(calendarFile(m, sport))}`;
+    link.download = `${m.teams.map(t => t.abbr).join('-v-')}.ics`;
+    return link;
+  }
+
+  // sport and league come from the match itself in "My teams", otherwise from the current pickers.
+  function matchCard(m, forSport, className, ...content) {
+    const card = el('details', '', 'card');
+    const summary = el('summary', '', className);
+    summary.append(...content);
+    const detail = box('detail');
+    card.append(summary, detail);
+    const league = m.league || $('league').value;
+    const key = `${forSport}/${league}/${m.id}`;
+    const load = async () => {
+      const extra = m.state === 'pre' ? [calendarLink(m, forSport)] : [];
+      detail.replaceChildren(...opened.get(key) || [...extra, el('p', 'Loading…')]);
+      try {
+        const path = `/site/v2/sports/${forSport}/${league}/summary?event=${m.id}`;
+        const tables = parseDetail(await getJSON(path), forSport);
+        const nodes = [...extra, ...(tables.length ? dataTables(tables) : [el('p', 'No match details yet.')])];
+        if (opened.has(key)) opened.set(key, nodes);
+        detail.replaceChildren(...nodes);
+      } catch (error) {
+        detail.replaceChildren(...extra, el('p', `Could not load details (${error.message}). Close and reopen to retry.`));
+      }
+    };
+    card.ontoggle = () => {
+      if (!card.open) return opened.delete(key);
+      if (!opened.has(key)) opened.set(key, null);
+      load();
+    };
+    card.open = opened.has(key);
     return card;
+  }
+
+  function datedCard(m) {
+    const forSport = m.sport || 'cricket';
+    const football = forSport === 'soccer';
+    const when = [format(m.date, { weekday: 'short', day: 'numeric', month: 'short' }), time(m.date), m.leagueName];
+    const content = [
+      box('meta', el('span', when.filter(Boolean).join(' · ')), pill(football && m.state !== 'pre' ? m.status : stateLabel(m), m)),
+      box('teams', ...m.teams.map(t => teamRow(t, m)))];
+    if (!football && m.state !== 'pre' && m.status) {
+      content.push(el('div', (m.state === 'post' ? '✓ ' : '') + m.status.replace(/\bwkts?\b/, 'wickets'), 'result'));
+    }
+    return matchCard(m, forSport, '', ...content);
   }
 
   const heading = (text, aside = '') => box('title', el('span', text), el('small', aside));
@@ -299,13 +412,21 @@ if (typeof document !== 'undefined') {
       ...pinFavourites(onDay, settings.favourites).map(footballCard)];
   }
 
-  function renderCricket(matches) {
+  function renderSections(matches) {
     const sections = [['in', 'In progress'], ['post', 'Recent results'], ['pre', 'Upcoming']].flatMap(([state, title]) => {
       const group = pinFavourites(matches.filter(m => m.state === state), settings.favourites);
-      return group.length ? [heading(title), ...group.map(cricketCard)] : [];
+      return group.length ? [heading(title), ...group.map(datedCard)] : [];
     });
     return sections.length ? sections : [el('p', 'No matches in this series right now.')];
   }
+
+  function renderMine({ matches, failed }) {
+    if (!settings.favourites.length) return [el('p', 'Add favourite teams in Settings to see their matches here.')];
+    const nodes = matches.length ? renderSections(matches) : [el('p', 'No matches for your teams in the last week or next two weeks.')];
+    return failed ? [el('p', 'Some competitions could not be loaded.'), ...nodes] : nodes;
+  }
+
+  const renderLeaders = tables => tables.length ? dataTables(tables) : [el('p', 'No player stats for this competition.')];
 
   function renderTables({ tables, seasons, year: shown }) {
     $('season').replaceChildren(...seasons.map(([value, label]) => new Option(label, value)));
@@ -343,7 +464,35 @@ if (typeof document !== 'undefined') {
     return { tables: tables.map(t => ({ ...t, champion })), seasons: seasonOptions(info, latest), year: String(shown) };
   }
 
+  const monthsFor = offsets => [...new Set(offsets.map(n => dayKey(addDays(n)).slice(0, 6)))];
+  const footballMatches = async (id, months) => parseMatches((await Promise.all(months.map(month =>
+    getJSON(`/site/v2/sports/soccer/${id}/scoreboard?limit=200&dates=${month}`)))).flatMap(d => d.events || []));
+
+  async function fetchMine() {
+    const tag = (sport, league, leagueName) => matches => matches.map(m => ({ ...m, sport, league, leagueName }));
+    const months = monthsFor([-7, 0, 14]);
+    const results = await Promise.allSettled([
+      ...Object.entries(FOOTBALL).map(([id, name]) => footballMatches(id, months).then(tag('soccer', id, name.split(' - ').at(-1)))),
+      ...Object.entries(CRICKET_LEAGUES).map(([id, name]) =>
+        inNewestSeason(id, year => seasonMatches(id, year)).then(tag('cricket', id, name))),
+      cricketPanel().then(panel => panel.data.flatMap(s => tag('cricket', s.id, s.name)(s.matches))),
+    ]);
+    const loaded = results.filter(r => r.status === 'fulfilled');
+    if (!loaded.length) throw results[0].reason;
+    return {
+      matches: parseOrder(favouriteMatches(loaded.flatMap(r => r.value), settings.favourites)),
+      failed: loaded.length < results.length,
+    };
+  }
+
   async function fetchView(id) {
+    if (sport === 'mine') {
+      if (!settings.favourites.length) return { data: { matches: [] }, at: Date.now() };
+      return cached(`mine/${settings.favourites}`, fetchMine);
+    }
+    if (view === 'leaders') {
+      return cached(`leaders/${id}`, async () => parseLeaders(await getJSON(`/site/v2/sports/soccer/${id}/statistics`)));
+    }
     if (view === 'table') {
       return cached(`seasons/${sport}/${id}/${year}`, () => fetchTables(id, year));
     }
@@ -354,10 +503,8 @@ if (typeof document !== 'undefined') {
       const panel = await cricketPanel();
       return { ...panel, data: panel.data.find(s => s.id === id)?.matches || [] };
     }
-    // ESPN rejects date ranges, so fetch the whole months covering two weeks either side.
-    const months = [...new Set([-15, 0, 15].map(n => dayKey(addDays(n)).slice(0, 6)))];
-    return cached(`scores/${id}/${months}`, async () => parseMatches((await Promise.all(months.map(month =>
-      getJSON(`/site/v2/sports/soccer/${id}/scoreboard?limit=200&dates=${month}`)))).flatMap(d => d.events || [])));
+    const months = monthsFor([-15, 0, 15]);
+    return cached(`scores/${id}/${months}`, () => footballMatches(id, months));
   }
 
   function showUpdated() {
@@ -375,9 +522,12 @@ if (typeof document !== 'undefined') {
 
   async function show(quiet = false) {
     const request = ++latest;
-    const id = $('league').value;
+    const mine = sport === 'mine';
+    const id = mine ? 'mine' : $('league').value;
+    $('pickers').hidden = mine;
+    $('leadersTab').hidden = sport !== 'soccer';
     $('dates').hidden = !(sport === 'soccer' && view === 'scores');
-    $('seasonPick').hidden = view !== 'table' || $('season').options.length < 2;
+    $('seasonPick').hidden = mine || view !== 'table' || $('season').options.length < 2;
     if (!quiet) $('out').replaceChildren(...Array.from({ length: 4 }, () => el('div', '', 'skeleton')));
     $('updated').textContent = 'Refreshing…';
     try {
@@ -386,10 +536,11 @@ if (typeof document !== 'undefined') {
         if (request !== latest) return;
         if ($('league').value) return show();
       }
-      const { data, at, error } = id ? await fetchView($('league').value) : { data: [], at: Date.now() };
+      const { data, at, error } = id ? await fetchView(mine ? id : $('league').value) : { data: [], at: Date.now() };
       if (request !== latest) return;
-      const render = view === 'table' ? renderTables : sport === 'soccer' ? renderFootball : renderCricket;
-      if (view === 'scores') data.forEach(m => m.teams.forEach(t => teamNames.add(t.name)));
+      const render = mine ? renderMine : view === 'table' ? renderTables : view === 'leaders' ? renderLeaders :
+        sport === 'soccer' ? renderFootball : renderSections;
+      if (!mine && view === 'scores') data.forEach(m => m.teams.forEach(t => teamNames.add(t.name)));
       const top = $('out').scrollTop;
       $('out').replaceChildren(...render(data));
       $('out').scrollTop = quiet ? top : 0;
@@ -410,10 +561,11 @@ if (typeof document !== 'undefined') {
     year = '';
     $('season').replaceChildren();
     press('sport', sport);
+    if (sport !== 'soccer' && view === 'leaders') { view = 'scores'; press('view', view); }
     ++latest;
     $('league').replaceChildren();
     try {
-      await fillLeagues($('league'), sport, league);
+      if (sport !== 'mine') await fillLeagues($('league'), sport, league);
     } catch { /* show() retries and reports the error */ }
     await show();
   }

@@ -1,6 +1,6 @@
 // Run: node test.js  (checks parsing against the live API)
 const assert = require('assert');
-const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions } = require('./popup.js');
+const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, parseDetail, parseLeaders, calendarFile, favouriteMatches } = require('./popup.js');
 
 assert.deepStrictEqual(splitScore('289 & 54/2 (15 ov, target 54)'), ['289 & 54/2', '15 ov, target 54']);
 assert.deepStrictEqual(splitScore('127 & 215 (f/o)'), ['127 & 215', 'follow-on']);
@@ -20,6 +20,13 @@ assert.strictEqual(chooseDay(days, undefined, '20261101'), '20261128');
 assert.strictEqual(chooseDay([], undefined, '20261130'), undefined);
 const game = name => ({ teams: [{ name }] });
 assert.deepStrictEqual(pinFavourites([game('a'), game('b'), game('c')], ['c']), [game('c'), game('a'), game('b')]);
+
+const match = (date, state, name) => ({ id: '1', date, state, teams: [{ name, abbr: 'A' }, { name: 'b, c', abbr: 'B' }] });
+const now = Date.parse('2026-12-01T00:00:00Z');
+const dated = [match('2026-11-01', 'post', 'a'), match('2026-11-28', 'post', 'a'), match('2026-12-05', 'pre', 'z'), match('2026-11-01', 'in', 'a')];
+assert.deepStrictEqual(favouriteMatches(dated, ['a'], now), [dated[1], dated[3]]);
+const ics = calendarFile(match('2026-12-05T14:00Z', 'pre', 'a'), 'soccer');
+assert(ics.includes('DTSTART:20261205T140000Z\r\n') && ics.includes('SUMMARY:a v b\\, c\r\n'), ics);
 
 const get = async path => (await fetch('https://site.api.espn.com/apis' + path)).json();
 
@@ -83,6 +90,14 @@ const get = async path => (await fetch('https://site.api.espn.com/apis' + path))
   assert.strictEqual(leagueChampion(past), 'Arsenal');
   const ipl2025 = parseTables(await get('/v2/sports/cricket/8048/standings?season=2025&seasontype=1'), 'cricket');
   assert.strictEqual(ipl2025[0].rows.length, 10);
+
+  const last = matches.find(m => m.state === 'post');
+  const detail = parseDetail(await get(`/site/v2/sports/soccer/eng.1/summary?event=${last.id}`), 'soccer');
+  assert(detail.some(t => t.name.includes('lineup') && t.rows.length === 11), 'no football lineup');
+  const card = parseDetail(await get('/site/v2/sports/cricket/8048/summary?event=1535465'), 'cricket');
+  assert(card.some(t => t.name.includes('batting')) && card.some(t => t.name.includes('bowling')), 'no scorecard');
+  const leaders = parseLeaders(await get('/site/v2/sports/soccer/eng.1/statistics'));
+  assert(leaders.length && leaders[0].rows.length === 10 && leaders[0].rows.every(r => r[1]), 'no scorers');
 
   console.log(`OK: ${matches.length} football matches, ${cricketTables} cricket tables`);
 })().catch(err => { console.error(err); process.exit(1); });
