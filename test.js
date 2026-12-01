@@ -1,6 +1,6 @@
 // Run: node test.js  (checks parsing against the live API)
 const assert = require('assert');
-const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, seriesFormat, advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches } = require('./popup.js');
+const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, seriesFormat, goalLines, ballCount, parseLive, advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches } = require('./popup.js');
 
 assert.deepStrictEqual(splitScore('289 & 54/2 (15 ov, target 54)'), ['289 & 54/2', '15 ov, target 54']);
 assert.deepStrictEqual(splitScore('127 & 215 (f/o)'), ['127 & 215', 'follow-on']);
@@ -16,6 +16,20 @@ assert.deepStrictEqual(countryFirst([series('club', '0'), series('country', '1')
 const formats = (...cards) => seriesFormat({ events: cards.map(c => ({ competitions: [{ class: { generalClassCard: c } }] })) });
 assert.strictEqual(formats('Test', 'Test'), 'Test');
 assert.strictEqual(formats('ODI', 'Other OD', undefined), 'ODI');
+const goal = (shortName, minute, extra) => ({ athletesInvolved: [{ shortName }], clock: { displayValue: minute }, ...extra });
+assert.deepStrictEqual(goalLines([goal('A', "3'"), goal('B', "9'", { ownGoal: true }), goal('A', "80'", { penaltyKick: true })]),
+  ["A 3', 80' (P)", "B (OG) 9'"]);
+assert.strictEqual(ballCount('25.5/50 ov, target 185'), '155 balls, 145 left');
+assert.strictEqual(ballCount('65.4 ov, target 418'), '394 balls');
+assert.strictEqual(ballCount('follow-on'), '');
+const player = (activeName, displayName, stats) => ({ activeName, athlete: { displayName },
+  linescores: [{ period: 1, statistics: { categories: [{ stats: Object.entries(stats).map(([name, displayValue]) => ({ name, displayValue })) }] } }] });
+const ball = (number, type, scoreValue, out) => ({ period: 1, over: { number }, playType: { description: type }, scoreValue, dismissal: { dismissal: out } });
+assert.deepStrictEqual(parseLive({ rosters: [{ roster: [player('striker', 'S', { runs: '3', ballsFaced: '21' }),
+  player('current bowler', 'B', { wickets: '2', conceded: '20', overs: '8.1' })] }] },
+  [ball(1, 'six', 6), ball(2, 'wide', 1), ball(2, 'four', 4), ball(2, 'out', 0, true), ball(2, 'no run', 0)]),
+  { batters: [['S *', '3 (21)']], bowler: ['B', '2/20 (8.1)'], over: ['wd', '4', 'W', '0'] });
+assert.deepStrictEqual(parseLive({}, []), { batters: [], bowler: undefined, over: [] });
 const days = ['20261128', '20261129', '20261205'];
 assert.strictEqual(chooseDay(days, undefined, '20261130'), '20261129');
 assert.strictEqual(chooseDay(days, '20261205', '20261130'), '20261205');
@@ -49,6 +63,8 @@ const get = async path => (await fetch('https://site.api.espn.com/apis' + path))
   assert(matches.some(m => m.state === 'post' && m.teams.every(t => t.score !== '')), 'no final scores');
 
   assert(matches.some(m => m.teams.some(t => t.reds)), 'no red cards');
+
+  assert(matches.some(m => m.teams.some(t => t.goals.length)), 'no goal scorers');
 
   const panel = (await get('/site/v2/sports/cricket/scorepanel')).scores;
   assert(parseMatches(panel[0].events).length > 0, 'no cricket matches');
