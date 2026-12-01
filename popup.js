@@ -132,34 +132,133 @@ function pinFavourites(matches, favourites) {
   return [...matches].sort((a, b) => isFav(b) - isFav(a));
 }
 
-// Detail and leader data share one shape: [{ name, head, rows }], column 2 being the text column.
-function parseDetail(data, sport) {
-  if (sport === 'cricket') {
-    const card = (c, name, head, row) => ({ name, head: ['#', ...head], rows: c.playerDetails.map((p, i) => [i + 1, ...row(p)]) });
-    return [...(data.matchcards || [])]
-      .sort((a, b) => a.inningsNumber - b.inningsNumber || a.headline.localeCompare(b.headline))
-      .flatMap(c => {
-        if (c.headline === 'Batting') {
-          return [card(c, `${c.teamName} batting · ${c.runs ?? ''} ${c.total ?? ''}`, ['Batter', 'R', 'B', '4s', '6s'],
-            p => [p.dismissal ? `${p.playerName} · ${p.dismissal}` : p.playerName, p.runs, p.ballsFaced, p.fours, p.sixes])];
-        }
-        if (c.headline === 'Bowling') {
-          return [card(c, `${c.teamName} bowling`, ['Bowler', 'O', 'M', 'R', 'W'],
-            p => [p.playerName, p.overs, p.maidens, p.conceded, p.wickets])];
-        }
-        return [];
-      });
-  }
+// Lines from goalkeeper to forwards, each ordered left to right.
+function formationLines(players, formation) {
+  const depth = p => p === 'G' ? 0 : /^(CD|SW)/.test(p) ? 1 : /^(LB|RB|LWB|RWB)/.test(p) ? 2 : /^DM/.test(p) ? 3 :
+    /^AM/.test(p) ? 5 : /^(F|CF|ST|LF|RF)(-|$)/.test(p) ? 6 : 4;
+  const side = p => (/^L/.test(p) ? -2 : /^R/.test(p) ? 2 : 0) + (/-L$/.test(p) ? -1 : /-R$/.test(p) ? 1 : 0);
+  const sorted = [...players].sort((a, b) => depth(a.position) - depth(b.position));
+  return [1, ...formation.split('-').map(Number)]
+    .map(size => sorted.splice(0, size).sort((a, b) => side(a.position) - side(b.position)));
+}
+
+function parsePitch(data) {
+  const teams = (data.rosters || []).map(r => {
+    const players = (r.roster || []).filter(p => p.starter).map(p => {
+      const stat = Object.fromEntries((p.stats || []).map(s => [s.name, s.value]));
+      return {
+        number: p.jersey || '', name: p.athlete.shortName || p.athlete.displayName, position: p.position?.abbreviation || '',
+        goals: stat.totalGoals || 0, ownGoals: stat.ownGoals || 0, assists: stat.goalAssists || 0,
+        yellow: stat.yellowCards > 0, red: stat.redCards > 0, off: Boolean(p.subbedOut),
+      };
+    });
+    const complete = players.length === 11 && r.formation;
+    return complete && {
+      name: r.team.displayName, color: r.uniform?.color || '888888', formation: r.formation,
+      lines: formationLines(players, r.formation),
+    };
+  });
+  return teams.length === 2 && teams.every(Boolean) ? teams : undefined;
+}
+
+function parseDetail(data) {
+  const abbr = Object.fromEntries((data.rosters || []).map(r => [r.team.displayName, r.team.abbreviation]));
   const events = (data.keyEvents || []).filter(e => e.scoringPlay || /card/.test(e.type.type))
     .map(e => [e.clock?.displayValue || '', e.participants?.[0]?.athlete.displayName || e.shortText || '',
-      e.type.text, e.team?.displayName || '']);
-  const lineups = (data.rosters || []).map(r => ({
+      e.type.text, abbr[e.team?.displayName] || e.team?.displayName || '']);
+  const lineups = parsePitch(data) ? [] : (data.rosters || []).map(r => ({
     name: `${r.team.displayName} lineup ${r.formation || ''}`,
     head: ['#', 'Player'],
     rows: (r.roster || []).filter(p => p.starter).map(p => [p.jersey || '', p.athlete.displayName]),
   }));
   return [{ name: 'Goals and cards', head: ['Min', 'Player', 'Event', 'Team'], rows: events }, ...lineups]
     .filter(t => t.rows.length);
+}
+
+const plainText = text => String(text || '').replace(/<[^>]*>/g, '').replaceAll('&dagger;', '†').replaceAll('&amp;', '&').trim();
+const statsOf = entry => Object.fromEntries((entry?.statistics?.categories?.[0]?.stats || []).map(s => [s.name, s.displayValue]));
+const ordinal = n => `${n}${['st', 'nd', 'rd'][n - 1] || 'th'}`;
+
+function parseCricket(data) {
+  const competition = data.header?.competitions?.[0];
+  const competitors = competition?.competitors || [];
+  const person = a => ({ name: a.displayName, photo: a.headshot?.href || '' });
+  const players = teamId => (data.rosters || []).find(r => r.team.id === teamId)?.roster || [];
+  const innings = competitors.flatMap(c => (c.linescores || []).filter(l => l.isBatting).map(total => ({ c, total })))
+    .sort((a, b) => a.total.period - b.total.period)
+    .map(({ c, total }, i, all) => {
+      const entries = teamId => players(teamId).flatMap(p => {
+        const line = p.linescores?.find(l => l.period === total.period && l.statistics?.categories);
+        return line ? [{ ...person(p.athlete), captain: p.captain, line, stat: statsOf(line) }] : [];
+      });
+      const squad = entries(c.team.id);
+      const out = b => b.line.linescores?.[0]?.statistics?.batting?.outDetails;
+      const batting = squad.filter(b => b.stat.batted === '1').sort((a, b) => a.stat.battingPosition - b.stat.battingPosition)
+        .map(b => ({
+          name: b.name, photo: b.photo, how: plainText(out(b)?.shortText) || 'not out',
+          runs: b.stat.runs, balls: b.stat.ballsFaced, fours: b.stat.fours, sixes: b.stat.sixes, rate: b.stat.strikeRate,
+        }));
+      const bowling = competitors.filter(o => o !== c).flatMap(o => entries(o.team.id))
+        .filter(b => Number(b.stat.overs) > 0).sort((a, b) => a.stat.bowlingPosition - b.stat.bowlingPosition)
+        .map(b => ({
+          name: b.name, photo: b.photo, overs: b.stat.overs, maidens: b.stat.maidens, runs: b.stat.conceded,
+          wickets: b.stat.wickets, economy: Number(b.stat.economyRate).toFixed(2),
+        }));
+      const extra = statsOf(total);
+      const fall = squad.flatMap(b => {
+        const at = out(b)?.details?.innings;
+        return at ? [{ ...at, name: b.name, over: out(b).details.over?.overs }] : [];
+      }).sort((a, b) => a.wickets - b.wickets).map(f => `${f.runs}/${f.wickets} (${f.name}, ${f.over} ov)`);
+      return {
+        team: c.team.displayName || c.team.name, abbr: c.team.abbreviation || '',
+        fieldingAbbr: competitors.find(o => o !== c)?.team.abbreviation || '',
+        number: all.slice(0, i + 1).filter(x => x.c === c).length,
+        score: splitScore(total.score || `${total.runs}/${total.wickets}`)[0],
+        total: `${total.runs} (${total.wickets} wkts, ${total.overs} ov)`,
+        extras: `${extra.extras || 0} (b ${extra.byes || 0}, lb ${extra.legbyes || 0}, w ${extra.wides || 0}, nb ${extra.noballs || 0})`,
+        yetToBat: squad.filter(b => b.stat.batted === '0').map(b => b.captain ? `${b.name} (c)` : b.name),
+        batting, bowling, fall,
+      };
+    })
+    .filter(i => i.batting.length);
+  const awards = (competition?.status?.featuredAthletes || []).filter(f => /^playerOfThe/.test(f.name) && f.athlete)
+    .map(f => ({ ...person(f.athlete), title: f.displayName, team: f.team?.name || '' }));
+  return { innings, awards };
+}
+
+function parseTeamStats(data) {
+  const teams = [...(data.boxscore?.teams || [])].sort((a, b) => (b.homeAway === 'home') - (a.homeAway === 'home'));
+  if (teams.length !== 2) return [];
+  const stats = teams.map(t => Object.fromEntries((t.statistics || []).map(s => [s.name, Number(s.displayValue)])));
+  stats.forEach(s => { if (s.totalPasses) s.passAccuracy = Math.round(s.accuratePasses / s.totalPasses * 100); });
+  return [['possessionPct', 'Possession %'], ['totalShots', 'Shots'], ['shotsOnTarget', 'Shots on target'],
+    ['wonCorners', 'Corners'], ['totalPasses', 'Passes'], ['passAccuracy', 'Pass accuracy %'], ['foulsCommitted', 'Fouls'],
+    ['offsides', 'Offsides'], ['saves', 'Saves'], ['yellowCards', 'Yellow cards'], ['redCards', 'Red cards']]
+    .filter(([key]) => stats.every(s => Number.isFinite(s[key])))
+    .map(([key, label]) => ({ label, home: stats[0][key], away: stats[1][key] }));
+}
+
+function matchFigures({ innings }) {
+  return innings.flatMap(i => [
+    ...i.batting.map(p => [p.name, i.abbr, Number(p.runs) || 0, 0]),
+    ...i.bowling.map(p => [p.name, i.fieldingAbbr, 0, Number(p.wickets) || 0]),
+  ]);
+}
+
+function cricketLeaders(figures) {
+  const players = new Map();
+  for (const [name, team, runs, wickets] of figures) {
+    const total = players.get(name) || { name, team, runs: 0, wickets: 0 };
+    total.runs += runs;
+    total.wickets += wickets;
+    players.set(name, total);
+  }
+  return [['Most runs', 'runs', 'R'], ['Most wickets', 'wickets', 'W']].map(([title, key, head]) => ({
+    name: title,
+    head: ['#', 'Player', 'Team', head],
+    rows: [...players.values()].filter(p => p[key]).sort((a, b) => b[key] - a[key]).slice(0, 10)
+      .map((p, i) => [i + 1, p.name, p.team, p[key]]),
+  })).filter(t => t.rows.length);
 }
 
 function parseLeaders(data) {
@@ -186,17 +285,17 @@ function favouriteMatches(matches, favourites, now = Date.now()) {
     (m.state === 'in' || (days(m) >= -7 && days(m) <= 14)));
 }
 
-if (typeof module !== 'undefined') module.exports = { parseDetail, parseLeaders, calendarFile, favouriteMatches, parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions };
+if (typeof module !== 'undefined') module.exports = { parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches, parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions };
 
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
   const DEFAULTS = { favourites: [], sport: 'soccer', league: 'eng.1', auto: true, every: 1, badge: false, theme: 'dark', tz: '' };
   let settings = { ...DEFAULTS };
   let cache = {};
+  let figures = {};
   let sport, view = 'scores', day, year = '', updatedAt, timer;
   let latest = 0;
   const teamNames = new Set();
-  const opened = new Map(); // expanded match id -> last detail nodes, so refreshes keep it open
 
   const store = globalThis.chrome?.storage?.local || {
     get: async keys => Object.fromEntries(keys.map(k => [k, JSON.parse(localStorage.getItem(k) ?? 'null') ?? undefined])),
@@ -337,7 +436,11 @@ if (typeof document !== 'undefined') {
     const table = el('table');
     [head, ...rows].forEach((row, i) => {
       const tr = table.insertRow();
-      tr.append(...row.map(cell => el(i ? 'td' : 'th', cell)));
+      tr.append(...row.map(cell => {
+        const td = el(i ? 'td' : 'th');
+        td.append(cell);
+        return td;
+      }));
     });
     return box('card', table);
   }
@@ -351,35 +454,193 @@ if (typeof document !== 'undefined') {
     return link;
   }
 
+  let current;
+  let listTop = 0;
+
   // sport and league come from the match itself in "My teams", otherwise from the current pickers.
   function matchCard(m, forSport, className, ...content) {
-    const card = el('details', '', 'card');
-    const summary = el('summary', '', className);
-    summary.append(...content);
-    const detail = box('detail');
-    card.append(summary, detail);
-    const league = m.league || $('league').value;
-    const key = `${forSport}/${league}/${m.id}`;
-    const load = async () => {
-      const extra = m.state === 'pre' ? [calendarLink(m, forSport)] : [];
-      detail.replaceChildren(...opened.get(key) || [...extra, el('p', 'Loading…')]);
-      try {
-        const path = `/site/v2/sports/${forSport}/${league}/summary?event=${m.id}`;
-        const tables = parseDetail(await getJSON(path), forSport);
-        const nodes = [...extra, ...(tables.length ? dataTables(tables) : [el('p', 'No match details yet.')])];
-        if (opened.has(key)) opened.set(key, nodes);
-        detail.replaceChildren(...nodes);
-      } catch (error) {
-        detail.replaceChildren(...extra, el('p', `Could not load details (${error.message}). Close and reopen to retry.`));
-      }
-    };
-    card.ontoggle = () => {
-      if (!card.open) return opened.delete(key);
-      if (!opened.has(key)) opened.set(key, null);
-      load();
-    };
-    card.open = opened.has(key);
+    const card = el('button', '', `card open ${className}`);
+    card.append(...content);
+    const match = { m, sport: forSport, league: m.league || $('league').value };
+    card.dataset.key = `${forSport}/${match.league}/${m.id}`;
+    card.onclick = () => openMatch({ ...match, key: card.dataset.key }, card);
     return card;
+  }
+
+  function showSummary(card) {
+    const copy = box(card.className.replace(' open', ''), ...card.cloneNode(true).childNodes);
+    $('matchSummary').replaceChildren(copy);
+  }
+
+  function photo(player) {
+    const face = el('span', player.name.split(' ').map(w => w[0]).slice(0, 2).join(''), 'face');
+    if (player.photo) {
+      const img = Object.assign(new Image(), { alt: '', src: player.photo });
+      img.onload = () => face.replaceChildren(img);
+    }
+    return face;
+  }
+
+  const playerCell = (p, note) => {
+    const name = box('', el('span', p.name));
+    if (note) name.append(el('small', note));
+    return box('player', photo(p), name);
+  };
+
+  function pitchView(teams) {
+    const marks = p => [
+      p.yellow && ['yellow', '', 'Yellow card'], p.red && ['red', '', 'Red card'],
+      p.goals && ['', `⚽${p.goals > 1 ? p.goals : ''}`, `Goals: ${p.goals}`],
+      p.ownGoals && ['', 'OG', 'Own goal'], p.assists && ['', 'A', `Assists: ${p.assists}`],
+      p.off && ['off', '↓', 'Substituted off'],
+    ].filter(Boolean).map(([kind, text, label]) => {
+      const mark = el('i', text, kind);
+      mark.title = label;
+      mark.setAttribute('aria-label', label);
+      return mark;
+    });
+    const half = (team, away) => {
+      const lines = team.lines.map(line => {
+        const row = box('line', ...(away ? line : [...line].reverse()).map(p => {
+          const shirt = el('b', p.number, 'shirt');
+          const [r, g, b] = [0, 2, 4].map(i => parseInt(team.color.slice(i, i + 2), 16));
+          shirt.style.background = `#${team.color}`;
+          shirt.style.color = r * .3 + g * .6 + b * .1 > 150 ? '#111' : '#fff';
+          return box('spot', box('kit', shirt, box('marks', ...marks(p))), el('span', p.name));
+        }));
+        return row;
+      });
+      const title = box('side', el('span', team.name), el('span', team.formation));
+      return away ? box('half', ...lines.reverse(), title) : box('half', title, ...lines);
+    };
+    return box('pitch', half(teams[0], false), half(teams[1], true));
+  }
+
+  const choices = (label, options, picked, pick) => {
+    const group = box('seg', ...options.map((text, i) => {
+      const button = el('button', text);
+      button.setAttribute('aria-pressed', i === picked);
+      button.onclick = () => pick(i);
+      return button;
+    }));
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', label);
+    return group;
+  };
+
+  function cricketSummary({ innings, awards }) {
+    const figures = (p, line) => box('player', photo(p), box('', el('span', p.name), el('small', line)));
+    return [
+      ...awards.map(a => box('card award', box('', el('small', a.title), el('strong', a.name), el('small', a.team)), photo(a))),
+      ...innings.flatMap(i => [
+        heading(`${i.team} · ${i.score}`, `${ordinal(i.number)} innings`),
+        box('card best',
+          box('', ...[...i.batting].sort((a, b) => b.runs - a.runs).slice(0, 2).map(p => figures(p, `${p.runs} (${p.balls})`))),
+          box('', ...[...i.bowling].sort((a, b) => b.wickets - a.wickets || a.runs - b.runs).slice(0, 2)
+            .map(p => figures(p, `${p.wickets}/${p.runs} (${p.overs})`)))),
+      ]),
+    ];
+  }
+
+  function scorecard(i) {
+    const table = (head, rows) => {
+      const card = dataTable({ head, rows });
+      card.classList.add('scorecard');
+      return card;
+    };
+    const note = (title, text) => box('card note', el('strong', title), el('span', text));
+    return [
+      table(['Batting', 'R', 'B', '4s', '6s', 'S/R'],
+        i.batting.map(p => [playerCell(p, p.how), p.runs, p.balls, p.fours, p.sixes, p.rate])),
+      note('Extras', i.extras),
+      note('Total', i.total),
+      ...i.yetToBat.length ? [note('Did not bat', i.yetToBat.join(' · '))] : [],
+      ...i.fall.length ? [note('Fall of wickets', i.fall.join(' · '))] : [],
+      table(['Bowling', 'O', 'M', 'R', 'W', 'Econ'],
+        i.bowling.map(p => [playerCell(p), p.overs, p.maidens, p.runs, p.wickets, p.economy])),
+    ];
+  }
+
+  function statsView(rows) {
+    return box('card stats', ...rows.map(({ label, home, away }) => {
+      const bar = el('div', '', 'bar');
+      const share = home + away ? home / (home + away) * 100 : 50;
+      bar.style.background = home + away ? `linear-gradient(90deg, var(--accent) ${share}%, var(--dim) ${share}%)` : 'var(--raised)';
+      return box('stat', box('values', el('b', home), el('span', label), el('b', away)), bar);
+    }));
+  }
+
+  function redraw(match, change) {
+    Object.assign(match, change);
+    $('matchDetail').replaceChildren(...match.sport === 'cricket' ? cricketNodes(match) : footballNodes(match));
+    $('matchDetail').querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+  }
+
+  function footballNodes(match) {
+    const { data, m } = match;
+    const teams = parsePitch(data);
+    const details = [...teams ? [pitchView(teams)] : [], ...dataTables(parseDetail(data))];
+    const stats = m.state === 'pre' ? [] : parseTeamStats(data);
+    if (!stats.length) return details.length ? details : [el('p', 'No match details yet.')];
+    const tab = match.tab || 0;
+    return [choices('Match view', ['Lineups', 'Stats'], tab, i => redraw(match, { tab: i })),
+      ...tab ? [statsView(stats)] : details];
+  }
+
+  function cricketNodes(match) {
+    const { parsed } = match;
+    if (!parsed.innings.length) return [el('p', 'No match details yet.')];
+    const tab = match.tab || 0;
+    const nodes = [choices('Match view', ['Summary', 'Scorecard'], tab, i => redraw(match, { tab: i }))];
+    if (!tab) return [...nodes, ...cricketSummary(parsed)];
+    const picked = Math.min(match.innings ?? parsed.innings.length - 1, parsed.innings.length - 1);
+    const labels = parsed.innings.map(i => `${i.team}${parsed.innings.length > 2 ? ` ${ordinal(i.number)}` : ''}`);
+    const inningsPick = choices('Innings', labels, picked, i => redraw(match, { innings: i }));
+    inningsPick.classList.add('innings');
+    return [...nodes, inningsPick, ...scorecard(parsed.innings[picked])];
+  }
+
+  async function loadMatch() {
+    const match = current;
+    const { m, sport: forSport, league, key } = match;
+    const extra = m.state === 'pre' ? [calendarLink(m, forSport)] : [];
+    try {
+      const data = await getJSON(`/site/v2/sports/${forSport}/${league}/summary?event=${m.id}`);
+      if (current !== match) return;
+      let nodes;
+      if (forSport === 'cricket') {
+        match.parsed = parseCricket(data);
+        nodes = cricketNodes(match);
+      } else {
+        match.data = data;
+        nodes = footballNodes(match);
+      }
+      $('matchDetail').replaceChildren(...extra, ...nodes);
+    } catch (error) {
+      if (current !== match) return;
+      $('matchDetail').replaceChildren(...extra, el('p', `Could not load details (${error.message}). Go back and open again.`));
+    }
+  }
+
+  function openMatch(match, card) {
+    current = match;
+    listTop = $('out').scrollTop;
+    showSummary(card);
+    $('matchDetail').replaceChildren(el('div', '', 'skeleton'), el('div', '', 'skeleton'));
+    $('main').hidden = true;
+    $('matchPage').hidden = false;
+    $('matchDetail').parentElement.scrollTop = 0;
+    $('matchBack').focus();
+    loadMatch();
+  }
+
+  function closeMatch() {
+    const { key } = current;
+    current = undefined;
+    $('matchPage').hidden = true;
+    $('main').hidden = false;
+    $('out').scrollTop = listTop;
+    $('out').querySelector(`[data-key="${key}"]`)?.focus({ preventScroll: true });
   }
 
   function datedCard(m) {
@@ -426,7 +687,33 @@ if (typeof document !== 'undefined') {
     return failed ? [el('p', 'Some competitions could not be loaded.'), ...nodes] : nodes;
   }
 
-  const renderLeaders = tables => tables.length ? dataTables(tables) : [el('p', 'No player stats for this competition.')];
+  function renderLeaders({ tables, note }) {
+    const nodes = tables.length ? dataTables(tables) : [el('p', 'No player stats for this competition yet.')];
+    return note ? [el('p', note), ...nodes] : nodes;
+  }
+
+  // ESPN has no cricket leaders feed, so add up every scorecard of the season.
+  async function fetchCricketLeaders(id) {
+    const played = (await inNewestSeason(id, year => seasonMatches(id, year))).filter(m => m.state !== 'pre');
+    const all = [];
+    let failed = 0;
+    for (let i = 0; i < played.length; i += 6) {
+      await Promise.all(played.slice(i, i + 6).map(async m => {
+        try {
+          const rows = figures[m.id] || matchFigures(parseCricket(
+            await getJSON(`/site/v2/sports/cricket/${id}/summary?event=${m.id}`)));
+          if (m.state === 'post' && rows.length) figures[m.id] = rows;
+          all.push(...rows);
+        } catch { failed++; }
+      }));
+    }
+    if (failed && failed === played.length) throw new Error('scorecards unavailable');
+    await store.set({ figures });
+    return {
+      tables: cricketLeaders(all),
+      note: failed ? `${failed} of ${played.length} scorecards could not be loaded, so totals are incomplete.` : '',
+    };
+  }
 
   function renderTables({ tables, seasons, year: shown }) {
     $('season').replaceChildren(...seasons.map(([value, label]) => new Option(label, value)));
@@ -479,8 +766,10 @@ if (typeof document !== 'undefined') {
     ]);
     const loaded = results.filter(r => r.status === 'fulfilled');
     if (!loaded.length) throw results[0].reason;
+    // A match can be listed by both its tour and a competition such as the WTC.
+    const unique = [...new Map(loaded.flatMap(r => r.value).map(m => [m.id, m])).values()];
     return {
-      matches: parseOrder(favouriteMatches(loaded.flatMap(r => r.value), settings.favourites)),
+      matches: parseOrder(favouriteMatches(unique, settings.favourites)),
       failed: loaded.length < results.length,
     };
   }
@@ -491,7 +780,8 @@ if (typeof document !== 'undefined') {
       return cached(`mine/${settings.favourites}`, fetchMine);
     }
     if (view === 'leaders') {
-      return cached(`leaders/${id}`, async () => parseLeaders(await getJSON(`/site/v2/sports/soccer/${id}/statistics`)));
+      return cached(`stats/${sport}/${id}`, sport === 'cricket' ? () => fetchCricketLeaders(id)
+        : async () => ({ tables: parseLeaders(await getJSON(`/site/v2/sports/soccer/${id}/statistics`)) }));
     }
     if (view === 'table') {
       return cached(`seasons/${sport}/${id}/${year}`, () => fetchTables(id, year));
@@ -525,7 +815,9 @@ if (typeof document !== 'undefined') {
     const mine = sport === 'mine';
     const id = mine ? 'mine' : $('league').value;
     $('pickers').hidden = mine;
-    $('leadersTab').hidden = sport !== 'soccer';
+    const hasStats = sport === 'soccer' || Boolean(CRICKET_LEAGUES[id]);
+    $('leadersTab').hidden = !hasStats;
+    if (view === 'leaders' && !hasStats && id) { view = 'scores'; press('view', view); }
     $('dates').hidden = !(sport === 'soccer' && view === 'scores');
     $('seasonPick').hidden = mine || view !== 'table' || $('season').options.length < 2;
     if (!quiet) $('out').replaceChildren(...Array.from({ length: 4 }, () => el('div', '', 'skeleton')));
@@ -544,6 +836,11 @@ if (typeof document !== 'undefined') {
       const top = $('out').scrollTop;
       $('out').replaceChildren(...render(data));
       $('out').scrollTop = quiet ? top : 0;
+      if (current) {
+        const card = $('out').querySelector(`[data-key="${current.key}"]`);
+        if (card) showSummary(card);
+        loadMatch();
+      }
       updatedAt = at;
       showUpdated();
       showOffline(error, at);
@@ -561,7 +858,6 @@ if (typeof document !== 'undefined') {
     year = '';
     $('season').replaceChildren();
     press('sport', sport);
-    if (sport !== 'soccer' && view === 'leaders') { view = 'scores'; press('view', view); }
     ++latest;
     $('league').replaceChildren();
     try {
@@ -613,6 +909,7 @@ if (typeof document !== 'undefined') {
 
   $('openSettings').onclick = () => openSettings(true);
   $('back').onclick = () => openSettings(false);
+  $('matchBack').onclick = closeMatch;
   $('refresh').onclick = $('retry').onclick = () => show();
   const resetSeason = () => { year = ''; $('season').replaceChildren(); };
   $('league').onchange = () => { resetSeason(); show(); };
@@ -640,7 +937,8 @@ if (typeof document !== 'undefined') {
   setInterval(showUpdated, 30000);
   $('tz').options[0].text = `My time zone (${Intl.DateTimeFormat().resolvedOptions().timeZone})`;
 
-  store.get(['settings', 'cache']).then(saved => {
+  store.get(['settings', 'cache', 'figures']).then(saved => {
+    figures = saved.figures || {};
     settings = { ...DEFAULTS, ...saved.settings };
     cache = saved.cache || {};
     apply();

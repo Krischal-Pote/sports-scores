@@ -50,12 +50,46 @@
   .title small { color: var(--dim); font-weight: 400; font-size: 11px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
   .match { display: flex; }
-  summary { list-style: none; cursor: pointer; }
-  summary::-webkit-details-marker { display: none; }
-  summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .detail { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
-  .detail p { margin: 0; color: var(--dim); }
-  .detail .card { flex: none; }
+  button.card { display: block; width: 100%; padding: 0; text-align: left; border-radius: 12px; }
+  button.card.match { display: flex; }
+  button.open:hover { border-color: var(--dim); }
+  #matchDetail { display: flex; flex-direction: column; gap: 8px; }
+  #matchDetail p { margin: 0; color: var(--dim); }
+  #matchDetail > *, #matchDetail .seg { flex: none; }
+  .innings button { padding: 6px 4px; font-size: 11px; }
+  .pitch { background: #35633f; color: #fff; border-radius: 12px; padding: 8px 4px; display: flex; flex-direction: column; gap: 12px; }
+  .half { display: flex; flex-direction: column; gap: 10px; }
+  .half:first-child { border-bottom: 1px solid #ffffff66; padding-bottom: 12px; }
+  .side { display: flex; justify-content: space-between; padding: 0 8px; font-weight: 700; }
+  .line { display: flex; justify-content: space-around; }
+  .spot { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; text-align: center; }
+  .kit { position: relative; }
+  .shirt { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; border: 1px solid #ffffffaa; font-size: 12px; }
+  .marks { position: absolute; left: 24px; top: -4px; display: flex; gap: 1px; }
+  .marks i { min-width: 12px; height: 13px; border-radius: 3px; background: #10131699; font: 700 9px/13px system-ui; text-align: center; }
+  .marks .yellow { min-width: 8px; background: #ffd028; }
+  .marks .red { min-width: 8px; background: #e5484d; }
+  .marks .off { background: #b3261e; }
+  .face { width: 32px; height: 32px; flex: none; border-radius: 50%; overflow: hidden; background: var(--raised); color: var(--dim);
+    display: grid; place-items: center; font-size: 10px; font-weight: 700; }
+  .face img { width: 100%; height: 100%; object-fit: cover; }
+  .player { display: flex; align-items: center; gap: 8px; text-align: left; min-width: 0; }
+  .player small { display: block; color: var(--dim); font-size: 10px; }
+  .scorecard th:first-child, .scorecard td:first-child { text-align: left; padding-left: 8px; }
+  .scorecard th:nth-child(2), .scorecard td:nth-child(2) { text-align: right; }
+  .note { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; font-size: 12px; }
+  .note span { color: var(--dim); }
+  .award { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; }
+  .award small, .award strong { display: block; }
+  .award small { color: var(--dim); font-size: 11px; }
+  .award .face { width: 48px; height: 48px; }
+  .best { display: flex; justify-content: space-between; gap: 8px; padding: 10px; font-size: 12px; }
+  .best > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .best > div + div .player { flex-direction: row-reverse; text-align: right; }
+  .stats { display: flex; flex-direction: column; gap: 12px; padding: 12px; }
+  .values { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+  .values span { color: var(--dim); }
+  .bar { height: 5px; border-radius: 3px; }
   .calendar { color: var(--text); font-weight: 600; }
   #view button { padding: 6px 8px; }
   .when { width: 76px; display: flex; flex-direction: column; justify-content: center; align-items: center;
@@ -139,6 +173,17 @@
       <span aria-hidden="true">⚠</span>
       <div><strong id="offlineTitle"></strong><small id="offlineText"></small></div>
       <button id="retry">Retry</button>
+    </div>
+  </div>
+
+  <div id="matchPage" class="screen" hidden>
+    <header>
+      <button id="matchBack" class="icon" aria-label="Back">‹</button>
+      <h1>Match</h1>
+    </header>
+    <div class="scroll">
+      <div id="matchSummary"></div>
+      <div id="matchDetail" aria-live="polite"></div>
     </div>
   </div>
 
