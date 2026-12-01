@@ -30,11 +30,12 @@
   .seg button { flex: 1; padding: 6px 10px; color: var(--dim); font-weight: 600; }
   .seg button[aria-pressed="true"] { background: var(--raised); color: var(--text); }
   .row { display: flex; gap: 8px; }
-  .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 12px;
+  .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 12px;
     background: var(--card); border: 1px solid var(--line); border-radius: 11px; }
   .pick::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
   select { background: var(--card); border: 0; min-width: 0; }
-  .pick select { flex: 1; padding: 9px 0; font-weight: 600; }
+  .pick select { flex: 1; padding: 9px 20px 9px 0; font-weight: 600; text-overflow: ellipsis; appearance: none;
+    background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23888' stroke-width='1.8'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right center; }
   .pick select:focus-visible { outline: none; }
   #seasonPick { flex: none; }
   .pick:has(select:focus-visible) { border-color: var(--accent); }

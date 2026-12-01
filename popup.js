@@ -163,7 +163,8 @@ if (typeof document !== 'undefined') {
   const addDays = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
 
   async function getJSON(path) {
-    const res = await fetch(API + path);
+    let res = await fetch(API + path);
+    if (res.status >= 500) res = await fetch(API + path);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
   }
@@ -337,7 +338,7 @@ if (typeof document !== 'undefined') {
 
     // WTC cycles before 2021 used a different points system, so keep ESPN's table for those.
     if (id === WTC && shown >= 2021) tables = tables.map(addPercentage);
-    const champion = pinned ? championOf(await seasonMatches(id, shown))
+    const champion = pinned ? await seasonMatches(id, shown).then(championOf, () => undefined)
       : sport === 'soccer' ? leagueChampion(tables) : undefined;
     return { tables: tables.map(t => ({ ...t, champion })), seasons: seasonOptions(info, latest), year: String(shown) };
   }
