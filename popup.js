@@ -216,8 +216,11 @@ const ordinal = n => `${n}${['st', 'nd', 'rd'][n - 1] || 'th'}`;
 
 const EXTRAS = { wide: 'wd', 'no ball': 'nb', bye: 'b', 'leg bye': 'lb' };
 
+// Wickets are upper case, extras lower case, so 'B' is bowled and 'b' is a bye.
+const OUTS = { bowled: 'B', caught: 'C', 'leg before wicket': 'LBW', 'run out': 'RO', stumped: 'ST' };
+
 function ballLabel(play) {
-  if (play.dismissal?.dismissal) return 'W';
+  if (play.dismissal?.dismissal) return OUTS[play.dismissal.type] || 'W';
   const extra = EXTRAS[play.playType?.description];
   return extra ? `${play.scoreValue > 1 ? play.scoreValue : ''}${extra}` : String(play.scoreValue);
 }
@@ -230,7 +233,21 @@ function parseLive(data, plays) {
   const striker = (data.rosters || []).flatMap(r => r.roster || []).find(p => p.activeName === 'striker')?.athlete.displayName;
   const out = last.dismissal?.dismissal && last.dismissal.batsman?.athlete.displayName;
   const { athlete, wickets, conceded, overs } = last.bowler;
-  const { runs, wickets: down, target, remainingRuns, ballLimit } = last.innings;
+  const { runs, wickets: down, target, remainingRuns, remainingBalls, ballLimit, runRate } = last.innings;
+  const lines = (data.header?.competitions?.[0]?.competitors || []).flatMap(c =>
+    (c.linescores || []).filter(l => l.period === last.period).map(line => ({ team: c.team.abbreviation, line })));
+  // The unfinished stand is the last one; right after a wicket there is none yet.
+  const stand = lines.find(l => l.line.isBatting)?.line.partnerships?.at(-1);
+  const facts = [
+    ...runRate !== undefined ? [['Run rate', Number(runRate).toFixed(2)]] : [],
+    ...target && remainingRuns > 0 && remainingBalls > 0 ? [['Required rate', (remainingRuns * 6 / remainingBalls).toFixed(2)]] : [],
+    ...stand && stand.fowType !== 'out'
+      ? [['Partnership', `${stand.runs} (${stand.batsmen.reduce((sum, b) => sum + Number(b.balls), 0)})`]] : [],
+  ];
+  const reviews = lines.filter(l => l.line.reviews?.reviewsPermitted).map(l => `${l.team} ${l.line.reviews.remaining}`);
+  if (reviews.length) facts.push(['Reviews left', reviews.join(' · ')]);
+  // dismissal.text reads "Name lbw b Bowler 0 (2b 0x4 0x6) SR: 0"; keep the part before the figures.
+  const wicket = plays.findLast(p => p.period === last.period && p.dismissal?.dismissal)?.dismissal.text;
   const bowled = last.over.complete ? last.over.number : last.over.overs;
   const note = [`${bowled}${ballLimit ? `/${ballLimit / 6}` : ''} ov`, ...target ? [`target ${target}`] : []].join(', ');
   return {
@@ -238,6 +255,8 @@ function parseLive(data, plays) {
       .map(b => [`${b.athlete.displayName}${b.athlete.displayName === striker ? ' *' : ''}`, `${b.totalRuns} (${b.faced})`]),
     bowler: [athlete.displayName, `${wickets}/${conceded} (${overs})`],
     over: plays.filter(p => p.period === last.period && p.over.number === last.over.number).map(ballLabel),
+    wicket: plainText(wicket).replace(/ SR:.*$/, '').replace(/\s+\((\d+)b[^)]*\)/, ' ($1)'),
+    facts,
     team: last.team.displayName,
     score: `${runs}/${down} (${note})`,
     need: target && remainingRuns > 0 ? `${last.team.abbreviation} require ${remainingRuns} runs` : '',
@@ -692,7 +711,7 @@ if (typeof document !== 'undefined') {
       ...innings.flatMap(i => [
         heading(`${i.team} · ${i.score}`, `${ordinal(i.number)} innings`),
         box('card best',
-          box('', ...[...i.batting].sort((a, b) => b.runs - a.runs).slice(0, 2).map(p => figures(p, `${p.runs} (${p.balls})`))),
+          box('', ...[...i.batting].sort((a, b) => b.runs - a.runs).slice(0, 2).map(p => figures(p, `${p.runs} (${p.balls}) · ${p.how}`))),
           box('', ...[...i.bowling].sort((a, b) => b.wickets - a.wickets || a.runs - b.runs).slice(0, 2)
             .map(p => figures(p, `${p.wickets}/${p.runs} (${p.overs})`)))),
       ]),
@@ -756,13 +775,15 @@ if (typeof document !== 'undefined') {
       ...tab ? [statsView(stats, match)] : details];
   }
 
-  function liveView({ batters, bowler, over }) {
+  function liveView({ batters, bowler, over, wicket, facts = [] }) {
     const rows = [...batters, ...bowler ? [[`🎯 ${bowler[0]}`, bowler[1]]] : []];
     if (!rows.length && !over.length) return [];
     const line = ([name, figures]) => box('values', el('span', name), el('b', figures));
     const balls = box('over', el('span', 'This over'),
-      ...over.map(ball => el('b', ball, ball === 'W' ? 'wicket' : /^[46]$/.test(ball) ? 'boundary' : '')));
-    return [box('card stats', ...rows.map(line), ...over.length ? [balls] : [])];
+      ...over.map(ball => el('b', ball, /^[A-Z]/.test(ball) ? 'wicket' : /^[46]$/.test(ball) ? 'boundary' : '')));
+    const extra = [...facts, ...wicket ? [['Last wicket', wicket]] : []]
+      .map(([label, value]) => box('over', el('span', label), el('span', value)));
+    return [box('card stats', ...rows.map(line), ...over.length ? [balls] : [], ...extra)];
   }
 
   // ESPN pages ball-by-ball oldest first, so an over can straddle the last two pages.

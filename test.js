@@ -28,9 +28,15 @@ const ball = (number, type, scoreValue, out) => ({ period: 1, playType: { descri
   team: { displayName: 'Team', abbreviation: 'T' }, batsman: who('S', { totalRuns: 3, faced: 21 }), otherBatsman: who('X', { totalRuns: 0, faced: 1 }),
   bowler: who('B', { wickets: 2, conceded: 20, overs: 8.1 }), innings: { runs: 40, wickets: 1, target: 50, remainingRuns: 10, ballLimit: 300 } });
 assert.deepStrictEqual(parseLive({ rosters: [{ roster: [{ activeName: 'striker', ...who('S') }] }] },
-  [ball(1, 'six', 6), ball(2, 'wide', 1), ball(2, 'four', 4), ball(2, 'no run', 0), ball(2, 'out', 0, true)]),
-  { batters: [['S *', '3 (21)']], bowler: ['B', '2/20 (8.1)'], over: ['wd', '4', '0', 'W'],
+  [ball(1, 'six', 6), ball(2, 'wide', 1), ball(2, 'four', 4), ball(2, 'no run', 0), { ...ball(2, 'out', 0, true), dismissal: { dismissal: true, type: 'leg before wicket', batsman: who('X'), text: 'X  lbw b B 0 (2b 0x4 0x6) SR: 0' } }]),
+  { batters: [['S *', '3 (21)']], bowler: ['B', '2/20 (8.1)'], over: ['wd', '4', '0', 'LBW'], wicket: 'X  lbw b B 0 (2)', facts: [],
     team: 'Team', score: '40/1 (1.3/50 ov, target 50)', need: 'T require 10 runs' });
+const side = (abbreviation, line) => ({ team: { abbreviation }, linescores: [{ period: 1, reviews: { remaining: 1, reviewsPermitted: 2 }, ...line }] });
+const chase = ball(1, 'four', 4);
+Object.assign(chase.innings, { runRate: 4.5, remainingBalls: 30 });
+assert.deepStrictEqual(parseLive({ header: { competitions: [{ competitors: [
+  side('A', { isBatting: true, partnerships: [{ runs: 9, fowType: 'end of innings', batsmen: [{ balls: '4' }, { balls: '2' }] }] }), side('B')] }] } }, [chase]).facts,
+  [['Run rate', '4.50'], ['Required rate', '2.00'], ['Partnership', '9 (6)'], ['Reviews left', 'A 1 · B 1']]);
 assert.deepStrictEqual(parseLive({}, []), { batters: [], bowler: undefined, over: [] });
 const days = ['20261128', '20261129', '20261205'];
 assert.strictEqual(chooseDay(days, undefined, '20261130'), '20261129');
