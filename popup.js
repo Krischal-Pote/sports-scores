@@ -7,6 +7,8 @@ const FOOTBALL = {
   'por.1': 'Portugal - Primeira Liga', 'usa.1': 'USA - MLS', 'bra.1': 'Brazil - Serie A',
   'arg.1': 'Argentina - Liga', 'ksa.1': 'Saudi Pro League', 'ind.1': 'India - Super League',
   'jpn.1': 'Japan - J League',
+  'eng.w.1': 'England - Women’s Super League', 'usa.nwsl': 'USA - NWSL (Women)', 'esp.w.1': 'Spain - Liga F (Women)',
+  'uefa.wchampions': 'Women’s Champions League',
 };
 
 const WTC = '19430';
