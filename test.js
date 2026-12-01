@@ -1,6 +1,6 @@
 // Run: node test.js  (checks parsing against the live API)
 const assert = require('assert');
-const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage } = require('./popup.js');
+const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions } = require('./popup.js');
 
 assert.deepStrictEqual(splitScore('289 & 54/2 (15 ov, target 54)'), ['289 & 54/2', '15 ov, target 54']);
 assert.deepStrictEqual(splitScore('127 & 215 (f/o)'), ['127 & 215', 'follow-on']);
@@ -67,6 +67,22 @@ const get = async path => (await fetch('https://site.api.espn.com/apis' + path))
   for (const name of Object.keys(npl.teams)) {
     assert(require('fs').existsSync(`${__dirname}/icons/teams/${name.toLowerCase().replaceAll(' ', '-')}.png`), 'no logo file for ' + name);
   }
+
+  const season = async id => parseMatches((await get(`/site/v2/sports/cricket/${id}/scoreboard?season=2026`)).events);
+  assert.strictEqual(championOf(await season('8048')), 'Royal Challengers Bengaluru');
+  assert.strictEqual(championOf(await season('23081')), 'Sudur Paschim Royals');
+  const worldCup = parseMatches((await get('/site/v2/sports/soccer/fifa.world/scoreboard?limit=200&dates=202607')).events);
+  assert.strictEqual(championOf(worldCup), 'Spain');
+  const done = [{ head: ['#', 'Team', 'P'], rows: [['1', 'a', '2'], ['2', 'b', '2']] }];
+  assert.strictEqual(leagueChampion(done), 'a');
+  assert.strictEqual(leagueChampion([table]), undefined);
+
+  assert.deepStrictEqual(seasonOptions({ seasons: [{ year: 2027 }, { year: 2025, displayName: '2025-26 English Premier League' }] }, 2026),
+    [['2025', '2025-26']]);
+  const past = parseTables(await get('/v2/sports/soccer/eng.1/standings?season=2025&seasontype=1'), 'soccer');
+  assert.strictEqual(leagueChampion(past), 'Arsenal');
+  const ipl2025 = parseTables(await get('/v2/sports/cricket/8048/standings?season=2025&seasontype=1'), 'cricket');
+  assert.strictEqual(ipl2025[0].rows.length, 10);
 
   console.log(`OK: ${matches.length} football matches, ${cricketTables} cricket tables`);
 })().catch(err => { console.error(err); process.exit(1); });

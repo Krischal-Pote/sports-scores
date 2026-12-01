@@ -28,6 +28,20 @@ async function newestSeason(standings, load) {
   return result;
 }
 
+const championOf = matches => matches.flatMap(m => m.teams).find(t => t.champion)?.name;
+
+function leagueChampion(tables) {
+  if (tables.length !== 1) return;
+  const [{ head, rows }] = tables;
+  const played = head.indexOf('P');
+  return played > 0 && rows.every(row => Number(row[played]) === 2 * (rows.length - 1)) ? rows[0][1] : undefined;
+}
+
+function seasonOptions(standings, latest) {
+  return (standings.seasons || []).filter(s => s.year <= latest)
+    .map(s => [String(s.year), s.displayName?.match(/^\d{4}(-\d{2})?/)?.[0] || String(s.year)]);
+}
+
 function addPercentage(table) {
   const column = label => table.head.indexOf(label);
   return {
@@ -71,6 +85,7 @@ function parseMatches(events) {
     const pause = state === 'in' &&
       /stumps|lunch|tea|dinner|innings break|rain|bad light/i.exec(event.status.type.description || '') ?
       event.status.type.description : '';
+    const final = state === 'post' && (comp.description === 'Final' || event.season?.slug === 'final');
     return {
       date: event.date,
       state,
@@ -82,6 +97,7 @@ function parseMatches(events) {
         logo: c.team.logo || '',
         score: state === 'pre' ? '' : c.score ?? '',
         winner: String(c.winner) === 'true',
+        champion: final && String(c.winner) === 'true',
       })),
     };
   });
@@ -110,14 +126,14 @@ function pinFavourites(matches, favourites) {
   return [...matches].sort((a, b) => isFav(b) - isFav(a));
 }
 
-if (typeof module !== 'undefined') module.exports = { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage };
+if (typeof module !== 'undefined') module.exports = { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions };
 
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
   const DEFAULTS = { favourites: [], sport: 'soccer', league: 'eng.1', auto: true, every: 1, badge: false, theme: 'dark', tz: '' };
   let settings = { ...DEFAULTS };
   let cache = {};
-  let sport, view = 'scores', day, updatedAt, timer;
+  let sport, view = 'scores', day, year = '', updatedAt, timer;
   let latest = 0;
   const teamNames = new Set();
 
@@ -174,6 +190,9 @@ if (typeof document !== 'undefined') {
     return [...countries, ...leagues, ...series.filter(s => !isCountry(s)).map(entry)];
   });
 
+  const seasonMatches = async (id, year) =>
+    parseMatches((await getJSON(`/site/v2/sports/cricket/${id}/scoreboard?season=${year}`)).events || []);
+
   const inNewestSeason = async (id, load) =>
     newestSeason(await getJSON(`/v2/sports/cricket/${id}/standings`), load);
 
@@ -224,10 +243,19 @@ if (typeof document !== 'undefined') {
     return badge;
   }
 
+  function championMark() {
+    const mark = el('span', 'C', 'champion');
+    mark.title = 'Champions';
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', 'Champions');
+    return mark;
+  }
+
   function teamRow(team, match) {
     const lost = match.state === 'post' && match.teams.some(t => t.winner) && !team.winner;
     const row = box(lost ? 'team lost' : 'team', teamBadge(team),
       el('span', (settings.favourites.includes(team.name) ? '★ ' : '') + team.name, 'name'));
+    if (team.champion) row.append(championMark());
     const [main, note] = splitScore(team.score);
     const score = el('span', main, 'score');
     if (note) score.append(el('small', note));
@@ -278,7 +306,10 @@ if (typeof document !== 'undefined') {
     return sections.length ? sections : [el('p', 'No matches in this series right now.')];
   }
 
-  function renderTables(tables) {
+  function renderTables({ tables, seasons, year: shown }) {
+    $('season').replaceChildren(...seasons.map(([value, label]) => new Option(label, value)));
+    $('season').value = shown;
+    $('seasonPick').hidden = seasons.length < 2;
     if (!tables.length) return [el('p', 'No points table for this competition.')];
     return tables.flatMap(t => {
       const table = el('table');
@@ -288,23 +319,35 @@ if (typeof document !== 'undefined') {
         tr.append(...row.map(cell => el(i ? 'td' : 'th', cell)));
         const team = i && t.teams?.[row[1]] && { ...t.teams[row[1]], name: row[1] };
         if (team) tr.cells[1].replaceChildren(box('cell-team', teamBadge(team), el('span', row[1])));
+        if (i && row[1] === t.champion) tr.cells[1].firstElementChild?.append(championMark());
       });
       return [heading(t.name || $('league').selectedOptions[0]?.text), box('card', table)];
     });
   }
 
+  async function fetchTables(id, picked) {
+    const path = `/v2/sports/${sport}/${id}/standings`;
+    const table = async y => parseTables(await getJSON(`${path}?season=${y}&seasontype=1`), sport);
+    const info = await getJSON(path);
+    const pinned = Boolean(CRICKET_LEAGUES[id]); // their default response can be an empty future season
+    let latest = info.season?.year;
+    let tables = pinned ? await newestSeason(info, y => table(latest = y)) : parseTables(info, sport);
+    const shown = Number(picked) || latest;
+    if (shown !== latest) tables = await table(shown);
+
+    // WTC cycles before 2021 used a different points system, so keep ESPN's table for those.
+    if (id === WTC && shown >= 2021) tables = tables.map(addPercentage);
+    const champion = pinned ? championOf(await seasonMatches(id, shown))
+      : sport === 'soccer' ? leagueChampion(tables) : undefined;
+    return { tables: tables.map(t => ({ ...t, champion })), seasons: seasonOptions(info, latest), year: String(shown) };
+  }
+
   async function fetchView(id) {
     if (view === 'table') {
-      const table = async query => parseTables(await getJSON(`/v2/sports/${sport}/${id}/standings${query}`), sport);
-      return cached(`table/${sport}/${id}`, async () => {
-        if (!CRICKET_LEAGUES[id]) return table('');
-        const tables = await inNewestSeason(id, year => table(`?season=${year}&seasontype=1`));
-        return id === WTC ? tables.map(addPercentage) : tables;
-      });
+      return cached(`seasons/${sport}/${id}/${year}`, () => fetchTables(id, year));
     }
     if (sport === 'cricket' && CRICKET_LEAGUES[id]) {
-      return cached(`season/${id}`, () => inNewestSeason(id, async year => parseMatches(
-        (await getJSON(`/site/v2/sports/cricket/${id}/scoreboard?season=${year}`)).events || [])));
+      return cached(`season/${id}`, () => inNewestSeason(id, year => seasonMatches(id, year)));
     }
     if (sport === 'cricket') {
       const panel = await cricketPanel();
@@ -333,6 +376,7 @@ if (typeof document !== 'undefined') {
     const request = ++latest;
     const id = $('league').value;
     $('dates').hidden = !(sport === 'soccer' && view === 'scores');
+    $('seasonPick').hidden = view !== 'table' || $('season').options.length < 2;
     if (!quiet) $('out').replaceChildren(...Array.from({ length: 4 }, () => el('div', '', 'skeleton')));
     $('updated').textContent = 'Refreshing…';
     try {
@@ -362,6 +406,8 @@ if (typeof document !== 'undefined') {
 
   async function changeSport(value, league) {
     sport = value;
+    year = '';
+    $('season').replaceChildren();
     press('sport', sport);
     ++latest;
     $('league').replaceChildren();
@@ -415,7 +461,9 @@ if (typeof document !== 'undefined') {
   $('openSettings').onclick = () => openSettings(true);
   $('back').onclick = () => openSettings(false);
   $('refresh').onclick = $('retry').onclick = () => show();
-  $('league').onchange = () => show();
+  const resetSeason = () => { year = ''; $('season').replaceChildren(); };
+  $('league').onchange = () => { resetSeason(); show(); };
+  $('season').onchange = e => { year = e.target.value; show(); };
   onPick('sport', value => changeSport(value));
   onPick('view', value => { view = value; press('view', view); show(); });
   onPick('every', value => save({ every: Number(value) }));
