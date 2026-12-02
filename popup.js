@@ -503,8 +503,17 @@ if (typeof document !== 'undefined') {
   }
 
   const cricketPanel = maxAge => cached('panel', async () => {
-    const series = countryFirst((await getJSON('/site/v2/sports/cricket/scorepanel')).scores || [])
-      .filter(s => !CRICKET_LEAGUES[s.leagues[0].id]);
+    const results = await Promise.allSettled([0, 1, 2, 3, 4, 5, 6, 7].map(async n =>
+      (await getJSON(`/site/v2/sports/cricket/scorepanel?dates=${dayKey(addDays(n))}`)).scores || []));
+    if (results[0].status === 'rejected') throw results[0].reason;
+    const days = results.filter(r => r.status === 'fulfilled').map(r => r.value);
+    const merged = new Map();
+    for (const s of days.flat()) {
+      const id = s.leagues[0].id, seen = merged.get(id);
+      if (!seen) merged.set(id, { ...s, events: [...s.events] });
+      else for (const e of s.events) if (!seen.events.some(x => x.id === e.id)) seen.events.push(e);
+    }
+    const series = countryFirst([...merged.values()]).filter(s => !CRICKET_LEAGUES[s.leagues[0].id]);
     const entry = s => ({ id: s.leagues[0].id, name: s.leagues[0].name, format: seriesFormat(s), matches: parseMatches(s.events) });
     const countries = series.filter(isCountry).map(entry);
     const leagues = [WTC, '8048', '23081'].map(id => ({ id, name: CRICKET_LEAGUES[id], format: id === WTC ? 'Test' : 'T20', matches: [] }));
@@ -560,7 +569,13 @@ if (typeof document !== 'undefined') {
     img.onload = show;
     const next = [
       () => { img.src = `icons/teams/${team.name.toLowerCase().replaceAll(' ', '-')}.png`; },
-      () => wikiLogo(team.name).then(url => { if (url) img.src = url; }, () => {}),
+      async () => {
+        const base = team.name.replace(/ (A|Women|U19|U-19|Emerging|XI)$/i, '');
+        try {
+          const url = await wikiLogo(team.name) || (base !== team.name && await wikiLogo(`${base} national cricket team`));
+          if (url) img.src = url;
+        } catch { /* initials stay */ }
+      },
     ];
     img.onerror = () => { img.onerror = next.length > 1 ? img.onerror : null; next.shift()?.(); };
     if (team.logo) {
