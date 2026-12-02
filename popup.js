@@ -554,17 +554,20 @@ if (typeof document !== 'undefined') {
   function teamBadge(team) {
     const badge = el('span', team.abbr.slice(0, 3), 'badge');
     badge.team = team;
+    const img = new Image();
+    img.alt = '';
+    const show = () => { badge.classList.add('logo-img'); badge.replaceChildren(img); };
+    img.onload = show;
+    const next = [
+      () => { img.src = `icons/teams/${team.name.toLowerCase().replaceAll(' ', '-')}.png`; },
+      () => wikiLogo(team.name).then(url => { if (url) img.src = url; }, () => {}),
+    ];
+    img.onerror = () => { img.onerror = next.length > 1 ? img.onerror : null; next.shift()?.(); };
     if (team.logo) {
-      const img = Object.assign(new Image(), { alt: '', src: team.logo });
-      const show = () => { badge.classList.add('logo-img'); badge.replaceChildren(img); };
-      img.onload = show;
+      img.src = team.logo;
       // Already cached: show at once, so live refreshes do not flash the initials.
       if (img.complete && img.naturalWidth) show();
-      img.onerror = () => {
-        img.onerror = null;
-        img.src = `icons/teams/${team.name.toLowerCase().replaceAll(' ', '-')}.png`;
-      };
-    }
+    } else img.onerror();
     return badge;
   }
 
@@ -1129,8 +1132,41 @@ if (typeof document !== 'undefined') {
     $('offlineText').textContent = savedAt ? `Showing scores saved at ${time(savedAt)}` : 'No saved scores for this selection.';
   }
 
+  async function wikiLogo(name) {
+    const key = `league/${name}`;
+    if (photos[key] === undefined) {
+      const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name.replaceAll(' ', '_'))}`);
+      if (!res.ok) return '';
+      const page = await res.json();
+      photos[key] = /cricket/i.test(page.description) ? page.thumbnail?.source || '' : '';
+      await store.set({ photos });
+    }
+    return photos[key];
+  }
+
+  async function showLogo() {
+    const img = $('leagueLogo'), id = $('league').value;
+    img.hidden = true;
+    if (!id || sport === 'mine') return;
+    try {
+      let href;
+      if (sport === 'cricket') {
+        href = CRICKET_LEAGUES[id] ? `https://a.espncdn.com/i/leaguelogos/cricket/500/${id}.png`
+          : await wikiLogo($('league').selectedOptions[0].text.split(' · ')[0]);
+      } else {
+        const logos = (await cached(`logo:${id}`, async () => (await getJSON(`/site/v2/sports/soccer/${id}/scoreboard`)).leagues[0].logos, 2592000000)).data;
+        const light = settings.theme === 'light' || (settings.theme === 'auto' && !matchMedia('(prefers-color-scheme: dark)').matches);
+        href = ((light ? logos.find(l => !l.href.includes('-dark')) : logos.find(l => l.href.includes('-dark'))) || logos[0]).href;
+      }
+      if (id !== $('league').value || !href) return;
+      img.onload = () => { img.hidden = false; };
+      img.src = href;
+    } catch {}
+  }
+
   async function show(quiet = false, maxAge = Infinity) {
     const request = ++latest;
+    showLogo();
     const mine = sport === 'mine';
     const id = mine ? 'mine' : $('league').value;
     $('pickers').hidden = mine;
