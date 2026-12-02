@@ -119,6 +119,7 @@ function parseMatches(events) {
         name: teamName(c.team),
         abbr: teamAbbr(c.team),
         logo: c.team.logo || '',
+        country: c.team.countryCode || '',
         score: state === 'pre' ? '' : c.score ?? '',
         winner: String(c.winner) === 'true',
         champion: final && String(c.winner) === 'true',
@@ -570,9 +571,10 @@ if (typeof document !== 'undefined') {
     const next = [
       () => { img.src = `icons/teams/${team.name.toLowerCase().replaceAll(' ', '-')}.png`; },
       async () => {
-        const base = team.name.replace(/ (A|Women|U19|U-19|Emerging|XI)$/i, '');
+        const national = / (A|Women|U19|U-19|Emerging|XI)$/i.test(team.name);
+        if (national && team.country) { img.src = `https://flagcdn.com/w80/${team.country.toLowerCase()}.png`; return; }
         try {
-          const url = await wikiLogo(team.name) || (base !== team.name && await wikiLogo(`${base} national cricket team`));
+          const url = await wikiLogo(team.name);
           if (url) img.src = url;
         } catch { /* initials stay */ }
       },
