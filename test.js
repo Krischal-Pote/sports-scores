@@ -159,6 +159,7 @@ const get = async path => (await fetch('https://site.api.espn.com/apis' + path))
   assert.strictEqual(t20.innings.length, 2);
   assert(t20.innings[0].batting.every(p => /cricinfo\.com\/cricketers\/[a-z0-9-]+-\d+$/.test(p.link)), 'no profile link');
   assert(t20.lineups.length === 2 && t20.lineups.every(l => l.players.length >= 11), 'no playing XI');
+  assert(t20.lineups.every(l => l.players.some(p => p.captain) && !l.players.some(p => p.name.endsWith('(c)'))), 'captain not flagged');
   assert(t20.innings.every(i => i.batting.length > 1 && i.bowling.length > 1 && i.fall.length), 'thin scorecard');
   const test = parseCricket(await get('/site/v2/sports/cricket/24469/summary?event=1539443'));
   assert.deepStrictEqual(test.innings.map(i => i.score), ['356', '246', '307/5d', '150/1']);

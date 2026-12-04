@@ -338,7 +338,7 @@ function parseCricket(data) {
     team: c.team.displayName || c.team.name,
     players: players(c.team.id).filter(p => p.starter).map(p => ({
       ...person(p.athlete),
-      name: `${p.athlete.displayName}${p.captain ? ' (c)' : ''}`,
+      captain: !!p.captain,
       role: p.position?.name === 'Unknown' ? '' : p.position?.name || '',
     })),
   })).filter(l => l.players.length);
@@ -723,6 +723,7 @@ if (typeof document !== 'undefined') {
 
   const playerCell = (p, note) => {
     const name = box('', playerName(p.name, p.link));
+    if (p.captain) name.append(Object.assign(el('abbr', 'C', 'captain'), { title: 'Captain' }));
     if (note) name.append(el('small', note));
     return box('player', photo(p), name);
   };
