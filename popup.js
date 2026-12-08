@@ -555,7 +555,6 @@ if (typeof document !== 'undefined') {
       return button;
     }));
     if (!days.length) return;
-    // Past days fill the strip from the left; keep the selected day in view.
     const strip = $('dates');
     const selected = strip.children[days.indexOf(chosen)];
     strip.scrollLeft = selected.offsetLeft - strip.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
