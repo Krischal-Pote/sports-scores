@@ -16,6 +16,8 @@ const CRICKET_LEAGUES = { [WTC]: 'ICC World Test Championship', 8048: 'Indian Pr
 
 const OTHER_NATIONS = ['Afghanistan', 'Canada', 'Ireland', 'Namibia', 'Nepal', 'Netherlands', 'Oman', 'Scotland',
   'United Arab Emirates', 'United States of America', 'Zimbabwe'];
+const NATION_CODES = { Nepal: 'np', Afghanistan: 'af', Canada: 'ca', Ireland: 'ie', Namibia: 'na', Netherlands: 'nl', Oman: 'om',
+  Scotland: 'gb-sct', 'United Arab Emirates': 'ae', 'United States of America': 'us', Zimbabwe: 'zw' };
 const teamName = team => team.displayName.replace(/ \(NPL\)$/, '');
 const teamAbbr = team => team.abbreviation || team.displayName.slice(0, 3).toUpperCase();
 
@@ -572,7 +574,8 @@ if (typeof document !== 'undefined') {
       () => { img.src = `icons/teams/${team.name.toLowerCase().replaceAll(' ', '-')}.png`; },
       async () => {
         const national = / (A|Women|U19|U-19|Emerging|XI)$/i.test(team.name);
-        if (national && team.country) { img.src = `https://flagcdn.com/w80/${team.country.toLowerCase()}.png`; return; }
+        const code = team.country || NATION_CODES[team.name.replace(/ (A|Women|U19|U-19|Emerging|XI)$/i, '')];
+        if (national && code) { img.src = `https://flagcdn.com/w80/${code.toLowerCase()}.png`; return; }
         try {
           const url = await wikiLogo(team.name);
           if (url) img.src = url;
@@ -845,7 +848,7 @@ if (typeof document !== 'undefined') {
     const teams = parsePitch(data);
     const details = [...teams ? [pitchView(teams), photoCredit()] : [], ...dataTables(parseDetail(data))];
     const stats = m.state === 'pre' ? [] : parseTeamStats(data, data.advanced);
-    if (!stats.length) return details.length ? details : [el('p', 'No match details yet.')];
+    if (!stats.length) return details.length ? details : [el('p', 'Nothing here yet. Check back once the match gets going.')];
     const tab = match.tab || 0;
     return [choices('Match view', ['Lineups', 'Stats'], tab, i => redraw(match, { tab: i })),
       ...tab ? [statsView(stats, match)] : details];
@@ -886,12 +889,12 @@ if (typeof document !== 'undefined') {
     const xi = playingXI(parsed.lineups);
     if (!parsed.innings.length) {
       const early = [...live, ...xi.length ? [photoCredit(), ...xi] : []];
-      return early.length ? early : [el('p', 'No match details yet.')];
+      return early.length ? early : [el('p', 'Nothing here yet. Check back once the match gets going.')];
     }
     const tab = match.tab || 0;
     const nodes = [...live, choices('Match view', ['Summary', 'Scorecard', 'Playing XI'], tab, i => redraw(match, { tab: i })), photoCredit()];
     if (!tab) return [...nodes, ...cricketSummary(parsed)];
-    if (tab === 2) return [...nodes, ...xi.length ? xi : [el('p', 'Teams not announced.')]];
+    if (tab === 2) return [...nodes, ...xi.length ? xi : [el('p', 'Line-ups aren\'t out yet.')]];
     const picked = Math.min(match.innings ?? parsed.innings.length - 1, parsed.innings.length - 1);
     const labels = parsed.innings.map(i => `${i.team}${parsed.innings.length > 2 ? ` ${ordinal(i.number)}` : ''}`);
     const inningsPick = choices('Innings', labels, picked, i => redraw(match, { innings: i }));
@@ -947,7 +950,7 @@ if (typeof document !== 'undefined') {
     } catch (error) {
       if (current !== match) return;
       if (match.live) return pollMatch(match);
-      $('matchDetail').replaceChildren(...extra, el('p', `Could not load details (${error.message}). Go back and open again.`));
+      $('matchDetail').replaceChildren(...extra, el('p', `Couldn\'t load this match (${error.message}). Go back and try again.`));
     }
   }
 
@@ -1003,7 +1006,7 @@ if (typeof document !== 'undefined') {
     const days = [...new Set(matches.map(m => dayKey(m.date)))].filter(d => d >= first && d <= last).sort();
     const chosen = chooseDay(days, day, dayKey(addDays(0)));
     renderDates(days, chosen);
-    if (!chosen) return [el('p', 'No matches in the last or next two weeks.')];
+    if (!chosen) return [el('p', 'Quiet stretch: no games in the last two weeks or the next two.')];
     const onDay = matches.filter(m => dayKey(m.date) === chosen);
     const live = onDay.filter(m => m.state === 'in').length;
     const summary = [`${onDay.length} match${onDay.length > 1 ? 'es' : ''}`];
@@ -1018,13 +1021,13 @@ if (typeof document !== 'undefined') {
       const group = pinFavourites(matches.filter(m => m.state === state), settings.favourites);
       return group.length ? [heading(title), ...group.map(datedCard)] : [];
     });
-    return sections.length ? sections : [el('p', 'No matches in this series right now.')];
+    return sections.length ? sections : [el('p', 'No games in this series right now.')];
   }
 
   function renderMine({ matches, failed }) {
-    if (!settings.favourites.length) return [el('p', 'Add favourite teams in Settings to see their matches here.')];
-    const nodes = matches.length ? renderSections(matches) : [el('p', 'No matches for your teams in the last week or next two weeks.')];
-    return failed ? [el('p', 'Some competitions could not be loaded.'), ...nodes] : nodes;
+    if (!settings.favourites.length) return [el('p', 'Pick your favourite teams in Settings and their games will show up here.')];
+    const nodes = matches.length ? renderSections(matches) : [el('p', 'Your teams have no games coming up or played recently.')];
+    return failed ? [el('p', 'A few competitions didn\'t load.'), ...nodes] : nodes;
   }
 
   function renderLeaders({ tables, note }) {
@@ -1059,7 +1062,7 @@ if (typeof document !== 'undefined') {
     $('season').replaceChildren(...seasons.map(([value, label]) => new Option(label, value)));
     $('season').value = shown;
     $('seasonPick').hidden = seasons.length < 2;
-    if (!tables.length) return [el('p', 'No points table for this competition.')];
+    if (!tables.length) return [el('p', 'This competition doesn\'t have a points table.')];
     return tables.flatMap(t => {
       const table = el('table');
       [t.head, ...t.rows].forEach((row, i) => {

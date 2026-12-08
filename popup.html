@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Football &amp; Cricket Scores</title>
 <style>
+  @font-face { font-family: Bricolage; src: url(fonts/bricolage.woff2) format('woff2'); font-weight: 200 800; }
   :root { color-scheme: dark; --bg: #0b0d10; --card: #14171c; --raised: #1f242b; --line: #252a32;
     --text: #f2f4f7; --dim: #8b93a1; --accent: #c6f24e; --on-accent: #14180a; --warn: #ffad42;
     --glow: #c6f24e3a; --orb: #5b6cff55; --glass: linear-gradient(145deg, #ffffff0f, #ffffff05); --glass-line: #ffffff1a; --blur: blur(14px) saturate(140%); --shadow: 0 1px 2px #0006, 0 6px 16px -8px #000a; --ease: cubic-bezier(.23, 1, .32, 1); }
@@ -19,7 +20,7 @@
   [hidden] { display: none !important; }
   body { width: 380px; height: 580px; margin: 0; padding: 14px 12px 12px; color: var(--text);
     background: var(--bg);
-    font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased;
+    font: 13.5px/1.35 Bricolage, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
     display: flex; flex-direction: column; overflow: hidden; }
   button, select, input { font: inherit; color: inherit; }
   button { cursor: pointer; border: 0; background: none; border-radius: 8px;
@@ -62,7 +63,7 @@
   .pick:has(select:focus-visible) { border-color: var(--accent); }
   #dates { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: none; }
   #dates button { flex: 0 0 calc((100% - 24px) / 5); padding: 6px 0; background: var(--glass), color-mix(in srgb, var(--card) 70%, transparent);
-    border: 1px solid var(--glass-line); border-radius: 12px; font-size: 10px; letter-spacing: .05em; color: var(--dim); text-transform: uppercase; }
+    border: 1px solid var(--glass-line); border-radius: 12px; font-size: 11px; color: var(--dim); }
   #dates button:hover { border-color: var(--dim); }
   #dates b { display: block; font-size: 16px; font-weight: 800; letter-spacing: 0; color: var(--text); }
   #dates button[aria-pressed="true"] { background: linear-gradient(160deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #5fd35f));
@@ -98,7 +99,7 @@
   .face img { object-position: top; }
   .credit { color: var(--dim); font-size: 10px; text-align: right; }
   .marks { position: absolute; left: 24px; top: -4px; display: flex; gap: 1px; }
-  .marks i { min-width: 12px; height: 13px; border-radius: 3px; background: #10131699; font: 700 9px/13px system-ui; text-align: center; }
+  .marks i { min-width: 12px; height: 13px; border-radius: 3px; background: #10131699; font: 700 9px/13px Bricolage, system-ui; text-align: center; }
   .marks .yellow { min-width: 8px; background: #ffd028; }
   .marks .red { min-width: 8px; background: #e5484d; }
   .marks .off { background: #b3261e; }
@@ -133,7 +134,7 @@
   .when { width: 76px; display: flex; flex-direction: column; justify-content: center; align-items: center;
     gap: 4px; border-right: 1px solid var(--line); color: var(--dim); font-size: 11px; text-align: center; }
   .pill { background: var(--raised); color: var(--text); border-radius: 6px; padding: 2px 7px; font-size: 10px;
-    font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+    font-weight: 700; }
   .pill.live { background: linear-gradient(135deg, #ff5a5f, #d92d3a); color: #fff; 
     display: inline-flex; align-items: center; gap: 5px; }
   .pill.live::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: #fff; animation: blink 1.2s ease-in-out infinite; }
@@ -170,7 +171,7 @@
     background: var(--accent); }
   table { width: 100%; border-collapse: collapse; background: var(--glass), color-mix(in srgb, var(--card) 80%, transparent); font-size: 12px; }
   th, td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: right; }
-  th { color: var(--dim); font-size: 10px; letter-spacing: .05em; text-transform: uppercase; }
+  th { color: var(--dim); font-size: 11px; font-weight: 600; }
   tbody tr { transition: background-color .15s; }
   tbody tr:hover { background: var(--raised); }
   table { border-radius: 14px; overflow: hidden; }
@@ -187,7 +188,7 @@
   #offline div { flex: 1; }
   #offline small { display: block; }
   #retry { background: var(--warn); color: #1c1200; font-weight: 700; padding: 6px 14px; }
-  h2 { margin: 6px 0 0; font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
+  h2 { margin: 6px 0 0; font-size: 13px; font-weight: 700; color: var(--dim); }
   .group { padding: 0 12px; }
   .setting { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 42px; }
   .setting + .setting, .setting + .seg { border-top: 1px solid var(--line); }
