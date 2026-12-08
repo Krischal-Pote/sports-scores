@@ -463,6 +463,7 @@ if (typeof document !== 'undefined') {
     set: async items => Object.entries(items).forEach(([k, v]) => localStorage.setItem(k, JSON.stringify(v))),
   };
 
+  const HEART = `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/></svg>`;
   const el = (tag, text = '', className = '') =>
     Object.assign(document.createElement(tag), { textContent: text, className });
   const box = (className, ...children) => {
@@ -556,11 +557,8 @@ if (typeof document !== 'undefined') {
     if (!days.length) return;
     // Past days fill the strip from the left; keep the selected day in view.
     const strip = $('dates');
-    const anchor = strip.children[Math.max(days.findLastIndex(d => d <= today), 0)];
     const selected = strip.children[days.indexOf(chosen)];
-    const edge = b => b.offsetLeft - strip.offsetLeft;
-    const left = edge(anchor) + anchor.offsetWidth - strip.clientWidth;
-    strip.scrollLeft = Math.max(Math.min(left, edge(selected)), edge(selected) + selected.offsetWidth - strip.clientWidth);
+    strip.scrollLeft = selected.offsetLeft - strip.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
   }
 
   function teamBadge(team) {
@@ -602,7 +600,8 @@ if (typeof document !== 'undefined') {
   function teamRow(team, match) {
     const lost = match.state === 'post' && match.teams.some(t => t.winner) && !team.winner;
     const row = box(lost ? 'team lost' : 'team', teamBadge(team),
-      el('span', (settings.favourites.includes(team.name) ? '★ ' : '') + team.name, 'name'));
+      el('span', team.name, 'name'));
+    if (settings.favourites.includes(team.name)) row.children[1].prepend(Object.assign(el('span', '', 'fav-heart'), { innerHTML: HEART }));
     for (let i = 0; i < team.reds; i++) {
       const card = el('i', '', 'redcard');
       card.title = 'Red card';
@@ -1333,7 +1332,8 @@ if (typeof document !== 'undefined') {
     $('openSport').value = settings.sport;
     $('tz').value = settings.tz;
     $('favs').replaceChildren(...settings.favourites.map(name => {
-      const chip = el('button', `★ ${name} ×`, 'chip');
+      const chip = el('button', `${name} ×`, 'chip');
+      chip.prepend(Object.assign(el('span', '', 'fav-heart'), { innerHTML: HEART }));
       chip.type = 'button';
       chip.setAttribute('aria-label', `Remove ${name}`);
       chip.onclick = () => save({ favourites: settings.favourites.filter(f => f !== name) });

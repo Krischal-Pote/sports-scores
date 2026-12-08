@@ -5,16 +5,10 @@
 <title>Football &amp; Cricket Scores</title>
 <style>
   @font-face { font-family: Bricolage; src: url(fonts/bricolage.woff2) format('woff2'); font-weight: 200 800; }
-  :root { color-scheme: dark; --bg: #0b0d10; --card: #14171c; --raised: #1f242b; --line: #252a32;
-    --text: #f2f4f7; --dim: #8b93a1; --accent: #c6f24e; --on-accent: #14180a; --warn: #ffad42;
-    --glow: #c6f24e3a; --orb: #5b6cff55; --glass: linear-gradient(145deg, #ffffff0f, #ffffff05); --glass-line: #ffffff1a; --blur: blur(14px) saturate(140%); --shadow: 0 1px 2px #0006, 0 6px 16px -8px #000a; --ease: cubic-bezier(.23, 1, .32, 1); }
-  :root[data-theme="light"] { color-scheme: light; --bg: #f3f5f8; --card: #fff; --raised: #e9ecf1;
-    --line: #e1e5eb; --text: #14171c; --dim: #5d6573; --accent: #b9ec2f; --warn: #b86a00;
-    --glow: #b9ec2f33; --orb: #5b6cff1f; --glass: linear-gradient(145deg, #ffffffcc, #ffffff88); --glass-line: #ffffffcc; --shadow: 0 1px 2px #1a24330f, 0 6px 16px -8px #1a243326; }
+  :root { color-scheme: dark; --bg: #17110f; --card: #211a17; --raised: #2c2420; --line: #3a302b; --text: #f4ece6; --dim: #a8998f; --accent: #ef5a50; --on-accent: #fff; --warn: #ffad42; --glass: linear-gradient(transparent, transparent); --glass-line: var(--line); --blur: none; --shadow: none; --ease: cubic-bezier(.23, 1, .32, 1); }
+  :root[data-theme="light"] { color-scheme: light; --bg: #f6f6f8; --card: #fff; --raised: #e9eaee; --line: #e1e3e8; --text: #17181c; --dim: #5f6470; --accent: #c8312a; --on-accent: #fff; --warn: #b86a00; }
   @media (prefers-color-scheme: light) {
-    :root[data-theme="auto"] { color-scheme: light; --bg: #f3f5f8; --card: #fff; --raised: #e9ecf1;
-      --line: #e1e5eb; --text: #14171c; --dim: #5d6573; --accent: #b9ec2f; --warn: #b86a00;
-      --glow: #b9ec2f33; --orb: #5b6cff1f; --glass: linear-gradient(145deg, #ffffffcc, #ffffff88); --glass-line: #ffffffcc; --shadow: 0 1px 2px #1a24330f, 0 6px 16px -8px #1a243326; }
+    :root[data-theme="auto"] { color-scheme: light; --bg: #f6f6f8; --card: #fff; --raised: #e9eaee; --line: #e1e3e8; --text: #17181c; --dim: #5f6470; --accent: #c8312a; --on-accent: #fff; --warn: #b86a00; }
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -39,17 +33,25 @@
   .logo { width: 30px; height: 30px; }
   .icon { width: 34px; height: 34px; border: 1px solid var(--glass-line); background: var(--glass), color-mix(in srgb, var(--card) 70%, transparent); backdrop-filter: var(--blur); font-size: 16px;
     border-radius: 11px; box-shadow: var(--shadow); }
+  .i { width: 1em; height: 1em; vertical-align: -.125em; }
+  .icon { display: grid; place-items: center; padding: 0; }
+  .icon .i { display: block; width: 17px; height: 17px; vertical-align: baseline; }
+  .fav-heart { color: var(--accent); margin-right: 4px; }
+  .fav-heart .i { fill: currentColor; width: .9em; height: .9em; }
   .icon:hover { border-color: var(--accent); color: var(--accent); }
   #refresh:active { transform: rotate(120deg) scale(.95); }
-  .seg { display: flex; gap: 2px; padding: 3px; background: var(--glass), color-mix(in srgb, var(--card) 70%, transparent); border: 1px solid var(--glass-line); border-radius: 12px;
+  .seg { display: flex; gap: 2px; padding: 3px; background: var(--glass), color-mix(in srgb, var(--card) 70%, transparent); border: 1px solid var(--glass-line); border-radius: 9px;
     backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
   .seg button { flex: 1; padding: 7px 10px; color: var(--dim); font-weight: 600; border-radius: 9px; }
   .seg button:hover { color: var(--text); }
   .seg button[aria-pressed="true"] { background: var(--raised); color: var(--text);
-    box-shadow: 0 1px 3px #0005, inset 0 1px 0 #ffffff12; }
-  .row { display: flex; gap: 8px; }
+     }
+  .row { display: flex; gap: 8px; min-width: 0; }
+  #view { flex: none; }
+  #view button { padding: 7px 8px; font-size: 12.5px; }
+  #pickers .pick { flex: 1 1 0; }
   .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 12px;
-    background: var(--glass), color-mix(in srgb, var(--card) 70%, transparent); border: 1px solid var(--glass-line); border-radius: 12px; transition: border-color .15s;
+    background: var(--glass), color-mix(in srgb, var(--card) 70%, transparent); border: 1px solid var(--glass-line); border-radius: 9px; transition: border-color .15s;
     backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
   .pick:hover { border-color: var(--dim); }
   .pick::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
@@ -63,30 +65,30 @@
   .pick:has(select:focus-visible) { border-color: var(--accent); }
   #dates { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: none; }
   #dates button { flex: 0 0 calc((100% - 24px) / 5); padding: 6px 0; background: var(--glass), color-mix(in srgb, var(--card) 70%, transparent);
-    border: 1px solid var(--glass-line); border-radius: 12px; font-size: 11px; color: var(--dim); }
+    border: 1px solid var(--glass-line); border-radius: 9px; font-size: 11px; color: var(--dim); }
   #dates button:hover { border-color: var(--dim); }
   #dates b { display: block; font-size: 16px; font-weight: 800; letter-spacing: 0; color: var(--text); }
-  #dates button[aria-pressed="true"] { background: linear-gradient(160deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #5fd35f));
+  #dates button[aria-pressed="true"] { background: var(--accent);
     border-color: transparent; color: var(--on-accent); }
   #dates button[aria-pressed="true"] b { color: var(--on-accent); }
   #out, .scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
   #out > *, .scroll > * { flex: none; }
   .title { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; padding: 4px 2px 0; }
   .title small { color: var(--dim); font-weight: 400; font-size: 11px; }
-  .card { background: var(--glass), var(--card); background-blend-mode: normal; border: 1px solid var(--glass-line); border-radius: 16px; overflow: hidden;
-    box-shadow: var(--shadow), inset 0 1px 0 #ffffff14; backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
+  .card { background: var(--glass), var(--card); background-blend-mode: normal; border: 1px solid var(--glass-line); border-radius: 10px; overflow: hidden;
+     backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
   :root:not([data-theme="light"]) .card { background: var(--glass), #14171c99; }
   .match { display: flex; }
-  button.card { display: block; width: 100%; padding: 0; text-align: left; border-radius: 16px; }
+  button.card { display: block; width: 100%; padding: 0; text-align: left; border-radius: 10px; }
   button.card.match { display: flex; }
-  button.open:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); transform: translateY(-1px);
+  button.open:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); 
     }
   button.open:active { transform: scale(.985); }
   #matchDetail { display: flex; flex-direction: column; gap: 8px; }
   #matchDetail p { margin: 0; color: var(--dim); }
   #matchDetail > *, #matchDetail .seg { flex: none; }
   .innings button { padding: 6px 4px; font-size: 11px; }
-  .pitch { background: #35633f; color: #fff; border-radius: 12px; padding: 8px 4px; display: flex; flex-direction: column; gap: 12px; }
+  .pitch { background: #35633f; color: #fff; border-radius: 9px; padding: 8px 4px; display: flex; flex-direction: column; gap: 12px; }
   .half { display: flex; flex-direction: column; gap: 10px; }
   .half:first-child { border-bottom: 1px solid #ffffff66; padding-bottom: 12px; }
   .side { display: flex; justify-content: space-between; padding: 0 8px; font-weight: 700; }
@@ -135,7 +137,7 @@
     gap: 4px; border-right: 1px solid var(--line); color: var(--dim); font-size: 11px; text-align: center; }
   .pill { background: var(--raised); color: var(--text); border-radius: 6px; padding: 2px 7px; font-size: 10px;
     font-weight: 700; }
-  .pill.live { background: linear-gradient(135deg, #ff5a5f, #d92d3a); color: #fff; 
+  .pill.live { background: var(--accent); color: #fff; 
     display: inline-flex; align-items: center; gap: 5px; }
   .pill.live::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: #fff; animation: blink 1.2s ease-in-out infinite; }
   @keyframes blink { 50% { opacity: .25; } }
@@ -204,7 +206,9 @@
   .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .chip { border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 10%, var(--card));
     border-radius: 14px; padding: 5px 11px; font-weight: 600; }
-  #addTeam input { width: 190px; background: var(--card); border: 1px dashed var(--line); border-radius: 14px; padding: 5px 10px; }
+  #addTeam input { width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 9px 12px; outline-offset: 0; }
+  #addTeam input::-webkit-calendar-picker-indicator { display: none; }
+  #addTeam input:focus-visible { border-color: var(--accent); outline: 0; }
 </style>
 </head>
 <body>
@@ -212,13 +216,13 @@
     <header>
       <img class="logo" src="icons/icon.svg" alt="">
       <div class="grow"><h1>Scores</h1><small id="updated"></small></div>
-      <button id="refresh" class="icon" aria-label="Refresh" title="Refresh">⟳</button>
-      <button id="openSettings" class="icon" aria-label="Settings" title="Settings">⚙</button>
+      <button id="refresh" class="icon" aria-label="Refresh" title="Refresh"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/></svg></button>
+      <button id="openSettings" class="icon" aria-label="Settings" title="Settings"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.8l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.8v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
     </header>
     <div id="sport" class="seg" role="group" aria-label="Sport">
       <button data-value="soccer">⚽ Football</button>
       <button data-value="cricket">🏏 Cricket</button>
-      <button data-value="mine">★ My teams</button>
+      <button data-value="mine"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/></svg> My teams</button>
     </div>
     <div id="pickers" class="row">
       <label class="pick"><img id="leagueLogo" alt="" hidden><select id="league" aria-label="League"></select></label>
@@ -240,7 +244,7 @@
 
   <div id="matchPage" class="screen" hidden>
     <header>
-      <button id="matchBack" class="icon" aria-label="Back">‹</button>
+      <button id="matchBack" class="icon" aria-label="Back"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg></button>
       <h1>Match</h1>
     </header>
     <div class="scroll">
@@ -251,7 +255,7 @@
 
   <div id="settings" class="screen" hidden>
     <header>
-      <button id="back" class="icon" aria-label="Back">‹</button>
+      <button id="back" class="icon" aria-label="Back"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg></button>
       <h1>Settings</h1>
     </header>
     <div class="scroll">
