@@ -10,6 +10,8 @@ const status = description => parseMatches([{ date: '2026-11-30', competitions: 
   status: { type: { state: 'in', description } } }])[0].pause;
 assert.strictEqual(status('Stumps'), 'Stumps');
 assert.strictEqual(status('Live'), '');
+assert.strictEqual(parseMatches([{ date: '2026-12-09', competitions: [{ competitors: [] }],
+  status: { session: 'Day 2  Session 2', type: { state: 'in' } } }])[0].session, 'Day 2, Session 2');
 const series = (name, id) => ({ name, events: [{ competitions: [{ class: { internationalClassId: id } }] }] });
 assert.deepStrictEqual(countryFirst([series('club', '0'), series('country', '1'), series('club2', '0')]).map(s => s.name),
   ['country', 'club', 'club2']);
@@ -29,7 +31,7 @@ const ball = (number, type, scoreValue, out) => ({ period: 1, playType: { descri
   bowler: who('B', { wickets: 2, conceded: 20, overs: 8.1, balls: 49 }), otherBowler: who('C', { wickets: 0, conceded: 9, overs: 3, balls: 18 }), innings: { runs: 40, wickets: 1, target: 50, remainingRuns: 10, ballLimit: 300 } });
 assert.deepStrictEqual(parseLive({ rosters: [{ roster: [{ activeName: 'striker', ...who('S') }] }] },
   [ball(1, 'six', 6), ball(2, 'wide', 1), ball(2, 'four', 4), ball(2, 'no run', 0), { ...ball(2, 'out', 0, true), dismissal: { dismissal: true, type: 'leg before wicket', batsman: who('X') } }]),
-  { pause: '', people: {}, batters: [['S 🏏', 3, 21, 0, 0, '14.29']], bowlers: [['B', 8.1, 0, 20, 2, '2.45'], ['C', 3, 0, 9, 0, '3.00']], over: ['wd', '4', '0', 'LBW'], facts: [],
+  { pause: '', session: '', people: {}, batters: [['S 🏏', 3, 21, 0, 0, '14.29']], bowlers: [['B', 8.1, 0, 20, 2, '2.45'], ['C', 3, 0, 9, 0, '3.00']], over: ['wd', '4', '0', 'LBW'], facts: [],
     team: 'Team', score: '40/1 (1.3/50 ov, target 50)', need: 'T require 10 runs' });
 const side = (abbreviation, line) => ({ team: { abbreviation }, linescores: [{ period: 1, reviews: { remaining: 1, reviewsPermitted: 2 }, ...line }] });
 const chase = ball(1, 'four', 4);

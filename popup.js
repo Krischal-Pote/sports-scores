@@ -101,6 +101,8 @@ function ballCount(note) {
   return limit ? `${bowled} balls, ${limit * 6 - bowled} left` : `${bowled} balls`;
 }
 
+const sessionLabel = status => status?.type?.state === 'in' ? (status.session || '').trim().replace(/\s+Session/, ', Session') : '';
+
 function parseMatches(events) {
   const matches = events.map(event => {
     const comp = event.competitions[0];
@@ -116,6 +118,7 @@ function parseMatches(events) {
       pause,
       title: comp.description || '',
       city: comp.venue?.address?.city || '',
+      session: sessionLabel(event.status),
       status: event.status.summary || comp.status?.summary || event.status.type.shortDetail || '',
       teams: comp.competitors.map(c => ({
         name: teamName(c.team),
@@ -279,6 +282,7 @@ function parseLive(data, plays) {
   });
   return {
     pause: drinks ? 'Drinks' : '',
+    session: sessionLabel(data.header?.competitions?.[0]?.status),
     people,
     batters: [last.batsman, last.otherBatsman].filter(b => b?.athlete && b.athlete.displayName !== out)
       .map(b => [`${b.athlete.displayName}${b.athlete.displayName === striker ? ' 🏏' : ''}`, b.totalRuns, b.faced, b.fours || 0, b.sixes || 0, rate(b.totalRuns, b.faced, 100)]),
@@ -900,9 +904,9 @@ if (typeof document !== 'undefined') {
     return [...nodes, inningsPick, ...scorecard(parsed.innings[picked])];
   }
 
-  function updateSummary({ m, sport: forSport, league, live: { team, score, need, pause } }) {
+  function updateSummary({ m, sport: forSport, league, live: { team, score, need, pause, session } }) {
     const teams = m.teams.map(t => t.name === teamName({ displayName: team }) ? { ...t, score } : t);
-    showSummary(datedCard({ ...m, sport: forSport, league, teams, status: need || m.status, pause: pause || m.pause }));
+    showSummary(datedCard({ ...m, sport: forSport, league, teams, status: need || m.status, pause: pause || m.pause, session: session || m.session }));
   }
 
   let liveTimer;
@@ -988,7 +992,7 @@ if (typeof document !== 'undefined') {
     const day = dayKey(m.date) === dayKey(addDays(0)) ? 'Today' : date;
     const content = [
       box('meta', pill(upcoming ? 'Upcoming' : stateLabel(m), m),
-        el('span', [m.leagueName, m.title, m.city, !upcoming && date].filter(Boolean).join(' • '))),
+        el('span', [m.leagueName, m.title, m.city, m.session || !upcoming && date].filter(Boolean).join(' • '))),
       upcoming ? box('fixture', teams, box('start', el('span', day), el('strong', time(m.date)))) : teams];
     // Before the start, "Starts at 09:30 local time" would only compete with the viewer's own time.
     if (m.status && !(m.state !== 'post' && /^(starts|match starts|scheduled)/i.test(m.status))) {
