@@ -207,7 +207,11 @@
   .chip { border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 10%, var(--card));
     border-radius: 14px; padding: 5px 11px; font-weight: 600; }
   #addTeam input { width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 9px 12px; outline-offset: 0; }
-  #addTeam input::-webkit-calendar-picker-indicator { display: none; }
+  #addTeam { position: relative; }
+  #teamSuggest { position: absolute; z-index: 5; left: 0; right: 0; top: 100%; margin-top: 4px; max-height: 200px; overflow: auto; }
+  #teamSuggest button { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 12px; text-align: left; }
+  #teamSuggest button:hover, #teamSuggest button:focus-visible { background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
+  #teamSuggest small { opacity: .6; }
   #addTeam input:focus-visible { border-color: var(--accent); outline: 0; }
 </style>
 </head>
@@ -262,7 +266,7 @@
       <h2>Favourite teams · pinned to the top</h2>
       <div class="chips">
         <span id="favs" class="chips"></span>
-        <form id="addTeam"><input list="teamNames" aria-label="Add team" placeholder="Search team…" autocomplete="off"><datalist id="teamNames"></datalist></form>
+        <form id="addTeam"><input aria-label="Add team" placeholder="Search team…" autocomplete="off"><div id="teamSuggest" class="card" hidden></div></form>
       </div>
       <h2>Open on</h2>
       <div class="card group">

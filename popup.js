@@ -511,9 +511,9 @@ if (typeof document !== 'undefined') {
   }
 
   const cricketPanel = maxAge => cached('panel', async () => {
-    const results = await Promise.allSettled([0, 1, 2, 3, 4, 5, 6, 7].map(async n =>
+    const results = await Promise.allSettled(Array.from({ length: 15 }, (_, i) => i - 7).map(async n =>
       (await getJSON(`/site/v2/sports/cricket/scorepanel?dates=${dayKey(addDays(n))}`)).scores || []));
-    if (results[0].status === 'rejected') throw results[0].reason;
+    if (results[7].status === 'rejected') throw results[7].reason;
     const days = results.filter(r => r.status === 'fulfilled').map(r => r.value);
     const merged = new Map();
     for (const s of days.flat()) {
@@ -1314,16 +1314,29 @@ if (typeof document !== 'undefined') {
     return teams;
   }
 
+  const teamLeague = new Map();
+  function suggestTeams() {
+    const q = $('addTeam').querySelector('input').value.trim().toLowerCase();
+    const found = !q ? [] : [...teamLeague].filter(([name]) => !settings.favourites.includes(name) && name.toLowerCase().includes(q))
+      .sort(([a], [b]) => a.localeCompare(b)).slice(0, 8);
+    $('teamSuggest').hidden = !found.length;
+    $('teamSuggest').replaceChildren(...found.map(([name, league]) => {
+      const b = box('', el('span', name), el('small', league));
+      const button = el('button');
+      button.type = 'button';
+      button.append(...b.childNodes);
+      button.onclick = () => { $('addTeam').querySelector('input').value = name; addTeam(); };
+      return button;
+    }));
+  }
+
   async function fillTeamNames() {
-    const options = new Map([...teamNames].map(name => [name, '']));
-    const draw = () => $('teamNames').replaceChildren(...[...options].filter(([name]) => !settings.favourites.includes(name))
-      .sort(([a], [b]) => a.localeCompare(b)).map(([name, league]) => new Option(league, name)));
-    draw();
+    for (const name of teamNames) teamLeague.set(name, '');
     for (const [name, league] of await allTeams()) {
       teamNames.add(name);
-      if (!options.get(name)) options.set(name, league);
+      if (!teamLeague.get(name)) teamLeague.set(name, league);
     }
-    draw();
+    suggestTeams();
   }
 
   async function renderSettings() {
@@ -1379,9 +1392,10 @@ if (typeof document !== 'undefined') {
     const typed = input.value.trim();
     const name = [...teamNames].find(n => n.toLowerCase() === typed.toLowerCase()) || typed;
     input.value = '';
+    suggestTeams();
     if (name && !settings.favourites.includes(name)) save({ favourites: [...settings.favourites, name] });
   };
-  $('addTeam').onchange = addTeam;
+  $('addTeam').oninput = suggestTeams;
   $('addTeam').onsubmit = e => { e.preventDefault(); addTeam(); };
   setInterval(showUpdated, 30000);
   // Runs after the control's own handler, so it sees the new state.
