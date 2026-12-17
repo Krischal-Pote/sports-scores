@@ -434,6 +434,12 @@ function parseLeaders(data) {
   }));
 }
 
+function parseNews(data) {
+  return (data.articles || []).map(a => ({
+    title: a.headline || '', date: a.published || '', link: a.links?.web?.href || '', image: a.images?.[0]?.url || '',
+  })).filter(a => a.title && /^https?:/.test(a.link));
+}
+
 function calendarFile(match, sport) {
   const stamp = date => new Date(date).toISOString().replace(/[-:]|\.\d{3}/g, '');
   const title = match.teams.map(t => t.name).join(' v ').replace(/[\;,]/g, '\\$&').replace(/[\r\n]+/g, ' ');
@@ -449,7 +455,7 @@ function favouriteMatches(matches, favourites, now = Date.now()) {
     (m.state === 'in' || (days(m) >= -7 && days(m) <= 14)));
 }
 
-if (typeof module !== 'undefined') module.exports = { advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches, parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, seriesFormat, goalLines, ballCount, parseLive };
+if (typeof module !== 'undefined') module.exports = { advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, parseNews, calendarFile, favouriteMatches, parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, seriesFormat, goalLines, ballCount, parseLive };
 
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
@@ -1037,6 +1043,19 @@ if (typeof document !== 'undefined') {
     return note ? [el('p', note), ...nodes] : nodes;
   }
 
+  function renderNews(articles) {
+    if (!articles.length) return [el('p', 'No news for this competition right now.')];
+    return articles.map(a => {
+      const link = el('a', '', 'card story');
+      link.href = a.link;
+      link.target = '_blank';
+      if (a.image) link.append(Object.assign(new Image(), { alt: '', src: a.image, loading: 'lazy' }));
+      link.append(box('', el('strong', a.title),
+        el('small', a.date && format(a.date, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))));
+      return link;
+    });
+  }
+
   // ESPN has no cricket leaders feed, so add up every scorecard of the season.
   async function fetchCricketLeaders(id) {
     const played = (await inNewestSeason(id, year => seasonMatches(id, year))).filter(m => m.state !== 'pre');
@@ -1124,6 +1143,9 @@ if (typeof document !== 'undefined') {
       if (!settings.favourites.length) return { data: { matches: [] }, at: Date.now() };
       return cached(`mine/${settings.favourites}`, fetchMine, maxAge);
     }
+    if (view === 'news') {
+      return cached(`news/${sport}/${id}`, async () => parseNews(await getJSON(`/site/v2/sports/${sport}/${id}/news?limit=20`)), maxAge);
+    }
     if (view === 'leaders') {
       return cached(`stats/${sport}/${id}`, sport === 'cricket' ? () => fetchCricketLeaders(id)
         : async () => ({ tables: parseLeaders(await getJSON(`/site/v2/sports/soccer/${id}/statistics`)) }), maxAge);
@@ -1208,7 +1230,7 @@ if (typeof document !== 'undefined') {
       }
       const read = age => id ? fetchView(mine ? id : $('league').value, age) : { data: [], at: Date.now() };
       const draw = ({ data, at, error }, keepScroll) => {
-        const render = mine ? renderMine : view === 'table' ? renderTables : view === 'leaders' ? renderLeaders :
+        const render = mine ? renderMine : view === 'table' ? renderTables : view === 'leaders' ? renderLeaders : view === 'news' ? renderNews :
           sport === 'soccer' ? renderFootball : renderSections;
         if (!mine && view === 'scores') data.forEach(m => m.teams.forEach(t => teamNames.add(t.name)));
         const top = $('out').scrollTop;

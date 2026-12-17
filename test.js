@@ -1,6 +1,6 @@
 // Run: node test.js  (checks parsing against the live API)
 const assert = require('assert');
-const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, seriesFormat, goalLines, ballCount, parseLive, advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, calendarFile, favouriteMatches } = require('./popup.js');
+const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, seriesFormat, goalLines, ballCount, parseLive, advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, parseNews, calendarFile, favouriteMatches } = require('./popup.js');
 
 assert.deepStrictEqual(splitScore('289 & 54/2 (15 ov, target 54)'), ['289 & 54/2', '15 ov, target 54']);
 assert.deepStrictEqual(splitScore('127 & 215 (f/o)'), ['127 & 215', 'follow-on']);
@@ -169,6 +169,11 @@ const get = async path => (await fetch('https://site.api.espn.com/apis' + path))
   assert(test.awards.some(a => a.name === 'Rachin Ravindra'), 'no player of the match');
   const leaders = parseLeaders(await get('/site/v2/sports/soccer/eng.1/statistics'));
   assert(leaders.length && leaders[0].rows.length === 10 && leaders[0].rows.every(r => r[1]), 'no scorers');
+
+  assert.deepStrictEqual(parseNews({ articles: [{ headline: 'x', links: { web: { href: 'javascript:1' } } }] }), []);
+  for (const path of ['soccer/eng.1', 'cricket/23081']) {
+    assert(parseNews(await get(`/site/v2/sports/${path}/news?limit=5`)).length, 'no news for ' + path);
+  }
 
   console.log(`OK: ${matches.length} football matches, ${cricketTables} cricket tables`);
 })().catch(err => { console.error(err); process.exit(1); });
