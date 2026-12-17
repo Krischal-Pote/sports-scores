@@ -296,6 +296,13 @@ function parseLive(data, plays) {
   };
 }
 
+function parseCommentary(plays) {
+  return plays.map(p => ({
+    innings: p.periodText || '', over: p.over?.overs ?? '', ball: ballLabel(p), title: p.shortText || '',
+    text: [p.preText, p.text, p.postText].map(plainText).filter(Boolean).join(' '),
+  })).reverse();
+}
+
 function parseCricket(data) {
   const competition = data.header?.competitions?.[0];
   const competitors = competition?.competitors || [];
@@ -455,7 +462,7 @@ function favouriteMatches(matches, favourites, now = Date.now()) {
     (m.state === 'in' || (days(m) >= -7 && days(m) <= 14)));
 }
 
-if (typeof module !== 'undefined') module.exports = { advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, parseNews, calendarFile, favouriteMatches, parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, seriesFormat, goalLines, ballCount, parseLive };
+if (typeof module !== 'undefined') module.exports = { advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, parseNews, parseCommentary, calendarFile, favouriteMatches, parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, seriesFormat, goalLines, ballCount, parseLive };
 
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
@@ -862,6 +869,18 @@ if (typeof document !== 'undefined') {
       ...tab ? [statsView(stats, match)] : details];
   }
 
+  const ballMark = ball => el('b', ball, /^[A-Z]/.test(ball) ? 'wicket' : /^[46]$/.test(ball) ? 'boundary' : '');
+
+  function commentaryView(plays = []) {
+    const balls = parseCommentary(plays);
+    if (!balls.length) return [el('p', 'No commentary for this match.')];
+    return balls.flatMap((b, i) => [
+      ...b.innings !== balls[i - 1]?.innings ? [heading(b.innings)] : [],
+      box('card ball', box('over', el('span', String(b.over)), ballMark(b.ball)),
+        box('', el('strong', b.title), el('span', b.text))),
+    ]);
+  }
+
   function liveView({ batters, bowlers, over, facts = [], people = {} }) {
     if (!batters.length && !bowlers.length && !over.length) return [];
     const cell = (label, ball = '') => box('player', ...people[label] ? [photo(people[label])] : [],
@@ -873,7 +892,7 @@ if (typeof document !== 'undefined') {
       return [card];
     };
     const balls = box('over', el('span', 'This over'),
-      ...over.map(ball => el('b', ball, /^[A-Z]/.test(ball) ? 'wicket' : /^[46]$/.test(ball) ? 'boundary' : '')));
+      ...over.map(ballMark));
     const extra = facts.map(([label, value]) => box('over', el('span', label), el('span', value)));
     return [
       ...table(['Batters', 'R', 'B', '4s', '6s', 'SR'], batters.map(([name, ...rest]) => [cell(name), ...rest])),
@@ -900,7 +919,8 @@ if (typeof document !== 'undefined') {
       return early.length ? early : [el('p', 'Nothing here yet. Check back once the match gets going.')];
     }
     const tab = match.tab || 0;
-    const nodes = [...live, choices('Match view', ['Summary', 'Scorecard', 'Playing XI'], tab, i => redraw(match, { tab: i })), photoCredit()];
+    const nodes = [...live, choices('Match view', ['Summary', 'Scorecard', 'Playing XI', 'Commentary'], tab, i => redraw(match, { tab: i })), photoCredit()];
+    if (tab === 3) return [...nodes, ...commentaryView(match.plays)];
     if (!tab) return [...nodes, ...cricketSummary(parsed)];
     if (tab === 2) return [...nodes, ...xi.length ? xi : [el('p', 'Line-ups aren\'t out yet.')]];
     const picked = Math.min(match.innings ?? parsed.innings.length - 1, parsed.innings.length - 1);
@@ -942,7 +962,8 @@ if (typeof document !== 'undefined') {
       if (forSport === 'cricket') {
         match.parsed = parseCricket(data);
         const live = data.header?.competitions?.[0]?.status?.type?.state === 'in';
-        match.live = live ? parseLive(data, await recentPlays(league, m.id).catch(() => [])) : undefined;
+        match.plays = m.state === 'pre' ? [] : await recentPlays(league, m.id).catch(() => match.plays || []);
+        match.live = live ? parseLive(data, match.plays) : undefined;
         if (current !== match) return;
         if (match.live?.score) updateSummary(match);
         nodes = cricketNodes(match);

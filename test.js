@@ -1,6 +1,6 @@
 // Run: node test.js  (checks parsing against the live API)
 const assert = require('assert');
-const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, seriesFormat, goalLines, ballCount, parseLive, advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, parseNews, calendarFile, favouriteMatches } = require('./popup.js');
+const { parseTables, parseMatches, splitScore, pinFavourites, countryFirst, chooseDay, newestSeason, addPercentage, championOf, leagueChampion, seasonOptions, seriesFormat, goalLines, ballCount, parseLive, advancedURLs, wikiURL, wikiPhotos, parseTeamStats, matchFigures, cricketLeaders, parseDetail, parsePitch, parseCricket, parseLeaders, parseNews, parseCommentary, calendarFile, favouriteMatches } = require('./popup.js');
 
 assert.deepStrictEqual(splitScore('289 & 54/2 (15 ov, target 54)'), ['289 & 54/2', '15 ov, target 54']);
 assert.deepStrictEqual(splitScore('127 & 215 (f/o)'), ['127 & 215', 'follow-on']);
@@ -50,6 +50,8 @@ const noted = text => parseLive({ notes: [{ text }] }, [chase]).pause;
 assert.strictEqual(noted('Drinks: Team - 40/1 in 1.3 overs (X 3)'), 'Drinks');
 assert.strictEqual(noted('Drinks: Team - 40/1 in 1.0 overs (X 3)'), '');
 assert.deepStrictEqual(parseLive({}, []), { batters: [], bowlers: [], over: [] });
+const said = parseCommentary([ball(1, 'four', 4), { ...ball(2, 'wide', 1), preText: '<b>Hi</b>', text: 'wide one' }]);
+assert.deepStrictEqual(said.map(b => [b.ball, b.text]), [['wd', 'Hi wide one'], ['4', '']]);
 const days = ['20261128', '20261129', '20261205'];
 assert.strictEqual(chooseDay(days, undefined, '20261130'), '20261129');
 assert.strictEqual(chooseDay(days, '20261205', '20261130'), '20261205');
