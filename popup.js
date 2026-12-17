@@ -345,7 +345,7 @@ function parseCricket(data) {
     players: players(c.team.id).filter(p => p.starter).map(p => ({
       ...person(p.athlete),
       captain: !!p.captain,
-      role: p.position?.name === 'Unknown' ? '' : p.position?.name || '',
+      role: [p.position, p.athlete.position].map(x => x?.name).find(n => n && n !== 'Unknown') || '',
     })),
   })).filter(l => l.players.length);
   return { innings, awards, lineups };
