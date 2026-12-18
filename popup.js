@@ -691,11 +691,10 @@ if (typeof document !== 'undefined') {
 
   function photo(player) {
     const face = el('span', player.name.split(' ').map(w => w[0]).slice(0, 2).join(''), 'face');
-    face.dataset.player = player.name;
     if (player.photo) {
       const img = Object.assign(new Image(), { alt: '', src: player.photo });
-      img.onload = () => { if (!face.dataset.wiki) face.replaceChildren(img); };
-    }
+      img.onload = () => face.replaceChildren(img);
+    } else face.dataset.player = player.name;
     return face;
   }
 
