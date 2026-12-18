@@ -248,11 +248,13 @@ function parseLive(data, plays) {
     (c.linescores || []).filter(l => l.period === last.period).map(line => ({ team: c.team.abbreviation, line })));
   // The unfinished stand is the last one; right after a wicket there is none yet.
   const stand = lines.find(l => l.line.isBatting)?.line.partnerships?.at(-1);
+  const afterWicket = plays.slice(plays.findLastIndex(p => p.dismissal?.dismissal) + 1);
+  const standBalls = afterWicket.filter(p => !['wide', 'no ball'].includes(p.playType?.description)).length;
   const facts = [
     ...runRate !== undefined ? [['CRR', Number(runRate).toFixed(2)]] : [],
     ...target && remainingRuns > 0 && remainingBalls > 0 ? [['RRR', (remainingRuns * 6 / remainingBalls).toFixed(2)]] : [],
     ...stand && stand.fowType !== 'out'
-      ? [['Partnership', `${stand.runs} (${stand.batsmen.reduce((sum, b) => sum + Number(b.balls), 0)})`]] : [],
+      ? [['Partnership', `${stand.runs} (${standBalls})`]] : [],
   ];
   const reviews = lines.filter(l => l.line.reviews?.reviewsPermitted).map(l => `${l.team} ${l.line.reviews.remaining}`);
   if (reviews.length) facts.push(['Reviews left', reviews.join(' · ')]);

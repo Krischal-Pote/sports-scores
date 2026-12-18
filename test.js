@@ -38,7 +38,7 @@ const chase = ball(1, 'four', 4);
 Object.assign(chase.innings, { runRate: 4.5, remainingBalls: 30 });
 assert.deepStrictEqual(parseLive({ header: { competitions: [{ competitors: [
   side('A', { isBatting: true, partnerships: [{ runs: 9, fowType: 'end of innings', batsmen: [{ balls: '4' }, { balls: '2' }] }] }), side('B')] }] } }, [chase]).facts,
-  [['CRR', '4.50'], ['RRR', '2.00'], ['Partnership', '9 (6)'], ['Reviews left', 'A 1 · B 1']]);
+  [['CRR', '4.50'], ['RRR', '2.00'], ['Partnership', '9 (1)'], ['Reviews left', 'A 1 · B 1']]);
 assert.strictEqual(parseLive({}, [chase]).score, '40/1 (1.3/50 ov, CRR 4.50, target 50)');
 assert.strictEqual(ballCount('1.3/50 ov, CRR 4.50, target 50'), '9 balls, 291 left');
 const gone = (name, wickets, runs) => ({ ...who(name), linescores: [{ period: 1,
